@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <title>ALife Campaign — Multi-Species Continuous-Field World</title>
 <style>
   :root {
@@ -48,6 +48,9 @@
     width: min(86vh, calc(100vw - 385px));
     height: min(86vh, calc(100vw - 385px));
     cursor: grab;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
   canvas#simCanvas.dragging { cursor: grabbing; }
   canvas#simCanvas.crosshair { cursor: crosshair; }
@@ -186,6 +189,67 @@
     font-size: 13px;
     max-width: 520px;
   }
+  @media (max-width: 820px) {
+    body {
+      flex-direction: column;
+      height: auto;
+      min-height: 100dvh;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+    }
+    #stage {
+      flex: none;
+      padding: 8px 8px 6px;
+      width: 100%;
+    }
+    canvas#simCanvas {
+      width: min(calc(100vw - 18px), 64dvh);
+      height: min(calc(100vw - 18px), 64dvh);
+    }
+    #hud {
+      top: 6px;
+      left: 6px;
+      right: 6px;
+      padding: 5px 8px;
+      font-size: 10.5px;
+      gap: 7px 10px;
+      justify-content: space-between;
+    }
+    #zoomBadge {
+      bottom: 6px;
+      right: 6px;
+      padding: 4px 7px;
+      gap: 6px;
+    }
+    #zoomBadge button {
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+    #hint {
+      font-size: 10.5px;
+      text-align: center;
+      margin-top: 6px;
+    }
+    aside {
+      width: 100%;
+      border-left: none;
+      border-top: 1px solid var(--border);
+      overflow-y: visible;
+      padding: 12px 14px 32px;
+      gap: 14px;
+    }
+    button.ctrl {
+      padding: 10px 8px;
+      font-size: 13px;
+    }
+    .preset-btn {
+      padding: 10px 11px;
+    }
+    .preset-btn .ptitle { font-size: 13px; }
+    .preset-btn .pdesc { font-size: 11px; }
+    input[type="range"] { height: 28px; }
+  }
 </style>
 </head>
 <body>
@@ -207,7 +271,7 @@
       <button id="btnResetView">Reset</button>
     </div>
   </div>
-  <div id="hint">Scroll/Pinch to zoom (up to 10&times;) &bull; Drag to pan &bull; Double-click to reset view &bull; Bicubic HiDPI microscopy shader</div>
+  <div id="hint">Pinch/Scroll to zoom (up to 10&times;) &bull; Drag to pan &bull; Double-tap to reset view</div>
 </main>
 
 <aside>
@@ -2071,6 +2135,74 @@
   });
   window.addEventListener('mouseup', () => { dragging = false; canvas.classList.remove('dragging'); });
 
+  // Native mobile touch gestures: 1-finger pan/paint/drop, 2-finger pinch-to-zoom, double-tap reset!
+  let touchPinchDist = 0, lastTapTime = 0;
+  function getTouchDist(t0, t1) { return Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY); }
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1) {
+      const now = performance.now();
+      if (now - lastTapTime < 280 && tool === 'pan') { resetView(); lastTapTime = 0; return; }
+      lastTapTime = now;
+      const t = e.touches[0];
+      dragging = true; lastX = t.clientX; lastY = t.clientY; touchPinchDist = 0;
+      const [wx, wy] = screenToWorldUV(t.clientX, t.clientY);
+      if (tool === 'food') {
+        paintFoodAtUV(wx, wy);
+      } else if (tool === 's0' || tool === 's1') {
+        downloadMatter();
+        const sp = (tool === 's1' && curPreset.nSpecies > 1) ? 1 : 0;
+        addSpeciesCreatureCPU(cpuMatter, curPreset, sp, wx * N, wy * N, Math.random() * Math.PI * 2);
+        gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuMatter);
+      }
+    } else if (e.touches.length === 2) {
+      dragging = false;
+      touchPinchDist = getTouchDist(e.touches[0], e.touches[1]);
+      lastX = 0.5 * (e.touches[0].clientX + e.touches[1].clientX);
+      lastY = 0.5 * (e.touches[0].clientY + e.touches[1].clientY);
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1 && dragging) {
+      const t = e.touches[0];
+      if (tool === 'pan') {
+        const rect = canvas.getBoundingClientRect();
+        const dx = (t.clientX - lastX) / rect.width / camZoom;
+        const dy = (t.clientY - lastY) / rect.height / camZoom;
+        camX = ((camX - dx) % 1 + 1) % 1;
+        camY = ((camY + dy) % 1 + 1) % 1;
+        lastX = t.clientX; lastY = t.clientY;
+      } else if (tool === 'food') {
+        const [wx, wy] = screenToWorldUV(t.clientX, t.clientY);
+        paintFoodAtUV(wx, wy);
+      }
+    } else if (e.touches.length === 2 && touchPinchDist > 1) {
+      const midX = 0.5 * (e.touches[0].clientX + e.touches[1].clientX);
+      const midY = 0.5 * (e.touches[0].clientY + e.touches[1].clientY);
+      const [wxBefore, wyBefore, sx, sy] = screenToWorldUV(midX, midY);
+      const newDist = getTouchDist(e.touches[0], e.touches[1]);
+      camZoom = Math.min(10.0, Math.max(1.0, camZoom * (newDist / touchPinchDist)));
+      const rect = canvas.getBoundingClientRect();
+      const pdx = (midX - lastX) / rect.width / camZoom;
+      const pdy = (midY - lastY) / rect.height / camZoom;
+      camX = ((wxBefore - (sx - 0.5) / camZoom - pdx) % 1 + 1) % 1;
+      camY = ((wyBefore - (sy - 0.5) / camZoom + pdy) % 1 + 1) % 1;
+      touchPinchDist = newDist; lastX = midX; lastY = midY;
+      updateZoomUI();
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', (e) => {
+    if (e.touches.length === 0) { dragging = false; touchPinchDist = 0; }
+    else if (e.touches.length === 1) {
+      touchPinchDist = 0; dragging = true;
+      lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+    }
+  });
+
   const toolBtns = { pan: 'toolPan', s0: 'toolS0', s1: 'toolS1', food: 'toolFood' };
   Object.entries(toolBtns).forEach(([k, id]) => {
     document.getElementById(id).addEventListener('click', () => {
@@ -2191,6 +2323,11 @@
     requestAnimationFrame(render);
   }
 
+  if (window.innerWidth <= 820) {
+    stepsPerFrame = 2;
+    document.getElementById('sSpf').value = 2;
+    document.getElementById('vSpf').textContent = '2';
+  }
   allocGridTextures(256);
   loadPreset('evo_speciation');
   sampleTelemetry();
