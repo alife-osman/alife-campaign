@@ -307,8 +307,8 @@
       <span class="pdesc">4 free physical body-plan genes (h01, h10, &theta;, rep) evolve across Sparse Desert (left) vs. Rich Reef (right) &mdash; zero metabolic bonus!</span>
     </button>
     <button class="preset-btn" data-preset="evo_pred">
-      <span class="ptitle">3. Live Evolution: Emergent Predation (De Novo)</span>
-      <span class="pdesc">Starts 100% blind Emerald herbivores &mdash; watch Crimson carnivores &amp; pursuit/flight evolve spontaneously from physics (&epsilon; = 0.70)!</span>
+      <span class="ptitle">3. Live Evolution: Emergent Predation &amp; Mouths</span>
+      <span class="pdesc">Starts 100% bouncy blind Emerald herbivores (p=0, shell s=0.85) &mdash; watch Crimson carnivores evolve low-s mouths to break through prey shells (&epsilon;=0.70)!</span>
     </button>
     <button class="preset-btn" data-preset="pred_prey">
       <span class="ptitle">4. Predator&ndash;Prey Engulfment (Conservative)</span>
@@ -375,7 +375,7 @@
     </div>
     <div class="slider-row">
       <label>Contact Eat Rate (&lambda;)</label><span class="val" id="vPredEat">0.20</span>
-      <input type="range" id="sPredEat" min="0.00" max="0.60" step="0.02" value="0.20">
+      <input type="range" id="sPredEat" min="0.00" max="4.00" step="0.05" value="0.20">
     </div>
     <div class="slider-row">
       <label>Trophic Efficiency (&epsilon; &lt; 1)</label><span class="val" id="vPredEff">0.70</span>
@@ -540,12 +540,12 @@
     },
     evo_pred: {
       mode: 'flow', evoMode: 3, C: 2, nSpecies: 1, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
-      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50, thetaA: 1.8352 * 0.90, diet:[1.0, 0.0], gain:0.052, decay:0.014 },
-      sp1: { flowScale: 1.0, repScale: 1.0, thetaA: 2.0, diet:[0.0, 0.0], gain:0.0, decay:0.014, predEat:1.25, predEff:0.70 },
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50, thetaA: 1.8352 * 0.90, diet:[1.0, 0.0], gain:0.064, decay:0.014 },
+      sp1: { flowScale: 1.0, repScale: 1.0, thetaA: 2.0, diet:[0.0, 0.0], gain:0.0, decay:0.014, predEat:3.20, predEff:0.70 },
       kernels: makeK_Medusa(0),
-      seedS0: 8, seedS1: 0, warmup: 120,
-      initGene: [0.00, 0.50, 0.50, 0.00], // 100% clonal blind herbivores (g_pred=0, sH=0, sC=0, neut=0)!
-      eco: { enabled: true, regen: 0.0068, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, nicheAlpha: 2.2, mutSigma: 0.090, mutRad: 14.0, alloRep: 45 }
+      seedS0: 10, seedS1: 0, warmup: 120,
+      initGene: [0.00, 0.85, 0.50, 0.00], // g.r=carnivory(0), g.g=per-pixel shell sensitivity s(0.85!), g.b=taxis(0.50), g.a=neut(0)
+      eco: { enabled: true, regen: 0.0085, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, nicheAlpha: 2.0, mutSigma: 0.10, mutRad: 14.0, alloRep: 45 }
     },
     pred_prey: {
       mode: 'flow', C: 4, nSpecies: 2, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
@@ -875,17 +875,17 @@
       vec4 gyB = ((bBL + 2.0*bBC + bBR) - (bTL + 2.0*bTC + bTR)) * invAlloDiv;
 
       if (uEvoMode == 3) {
-        // Emergent Predation: carnivores bounce off fellow carnivores (B.a) while diving into herbivores (B.b)!
+        // Pure universal per-pixel evolvable shell sensitivity s = gLoc.g (ZERO hand-coded mouth exemption!)
         float pv = gLoc.r;
+        float sv = gLoc.g;
         vec2 gH = vec2(gxB.b, gyB.b);
         vec2 gC = vec2(gxB.a, gyB.a);
         if (uAlloRep > 0.5) {
-          fBounce0 = -(uAlloRep * 2.2) * ((1.0 - pv) * gH + gC);
+          fBounce0 = -(uAlloRep * 2.2) * sv * (gH + gC);
         }
         // Cross-guild emergent pursuit & flight taxis (ZERO self-force: carnivores sense H, herbivores sense C!)
-        float sH = 2.0 * gLoc.g - 1.0;
-        float sC = 2.0 * gLoc.b - 1.0;
-        fSense0 = 5.0 * (pv * sH * gH + (1.0 - pv) * sC * gC);
+        float tx = 2.0 * gLoc.b - 1.0;
+        fSense0 = 5.0 * (pv * tx * gH + (1.0 - pv) * tx * gC);
         float sl = length(fSense0);
         if (sl > 10.0) fSense0 *= (10.0 / sl);
       } else if (uAlloRep > 0.5) {
@@ -1111,7 +1111,7 @@
             float lossFrac = min(0.45, uPred.x * uDt * (eatLoss / wSum));
             next3.rg *= (1.0 - lossFrac);
             float pGut = max(pSelf, 0.05);
-            float gutCap = 0.085 * (pGut * sqrt(pGut)) * uDt * M;
+            float gutCap = 0.14 * (pGut * sqrt(pGut)) * uDt * M;
             float gainAmt = min(gutCap, uPred.y * uPred.x * uDt * M * (eatGain / wSum));
             if (gainAmt > 1e-7) {
               vec2 uw = h.rg * (0.70 * A.rg + 0.30 * aBar.rg + vec2(1e-6));
@@ -1908,7 +1908,7 @@
     gl.uniform1f(gl.getUniformLocation(progEco, 'uHomeo'), liveEco.homeo);
     gl.uniform1f(gl.getUniformLocation(progEco, 'uNicheAlpha'), liveEco.nicheAlpha || 1.7);
     gl.uniform1f(gl.getUniformLocation(progEco, 'uWisp'), 0.0); // Wisp dissolution dropped (taxed Manta wingtips & 20-40% biomass!)
-    const mProb = (evoOn === 3) ? (N === 512 ? 0.42 : 0.22) : (N === 512 ? 0.90 : 0.45);
+    const mProb = (evoOn === 3) ? (N === 512 ? 0.65 : 0.35) : (N === 512 ? 0.90 : 0.45);
     const mutFire = (evoOn > 0 && Math.random() < mProb) ? 1.0 : 0.0;
     const msig = liveEco.mutSigma || 0.10;
     gl.uniform4f(gl.getUniformLocation(progEco, 'uMutPos'), Math.random() * N, Math.random() * N, liveEco.mutRad || 9.0, mutFire);
