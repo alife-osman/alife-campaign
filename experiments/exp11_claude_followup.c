@@ -239,13 +239,18 @@ static void mpw_step(MorphPlatWorld *mw) {
                 float a0 = w->A[0][i], a1 = w->A[1][i], M = a0 + a1;
                 if (M > 1e-8f) {
                     float gate = (M*M) / (M*M + m0sq);
-                    float b0 = fmaxf(mw->A_bar[0][i], 1e-4f), b1 = fmaxf(mw->A_bar[1][i], 1e-4f);
-                    float h0 = powf(b1 / b0, p->homeo_power), h1 = powf(b0 / b1, p->homeo_power);
+                    // Exact sim_core.c canonical homeostasis (ratio = 0.5*mb / (b + 0.05*mb), clamped [0.1, 2.5])
+                    float mb = mw->A_bar[0][i] + mw->A_bar[1][i];
+                    float h0 = 1.0f, h1 = 1.0f;
+                    if (mb > 1e-6f) {
+                        h0 = powf(clampf((0.5f * mb) / (mw->A_bar[0][i] + 0.05f * mb), 0.1f, 2.5f), p->homeo_power);
+                        h1 = powf(clampf((0.5f * mb) / (mw->A_bar[1][i] + 0.05f * mb), 0.1f, 2.5f), p->homeo_power);
+                    }
                     float gr = sp->meta_gain * w->F_eff[0][i] * gate;
-                    float n0 = fmaxf(0.0f, a0 * (1.0f + dt * (gr * h0 - sp->meta_decay)));
-                    float n1 = fmaxf(0.0f, a1 * (1.0f + dt * (gr * h1 - sp->meta_decay)));
-                    if (n0 + n1 > p->max_local_mass) { float sc = p->max_local_mass / (n0 + n1); n0 *= sc; n1 *= sc; }
-                    w->A[0][i] = n0; w->A[1][i] = n1;
+                    float n0 = clampf(a0 + dt * (gr * h0 * a0 - sp->meta_decay * a0), 0.0f, p->max_local_mass);
+                    float n1 = clampf(a1 + dt * (gr * h1 * a1 - sp->meta_decay * a1), 0.0f, p->max_local_mass);
+                    w->A[0][i] = n0 < 1e-6f ? 0.0f : n0;
+                    w->A[1][i] = n1 < 1e-6f ? 0.0f : n1;
                 } else { w->A[0][i] = 0.0f; w->A[1][i] = 0.0f; }
                 float f = F0[i], lap = F0[ym*N+x]+F0[yp*N+x]+F0[y*N+xm]+F0[y*N+xp]-4.0f*f;
                 Fn[i] = clampf(f + dt * (p->food_regen*(1.0f - f) - p->food_uptake*M*f + p->food_diff*lap), 0.0f, 1.0f);
