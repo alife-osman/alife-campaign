@@ -1260,16 +1260,15 @@
     return c2 * (t * 1.38) * contour;
   }
 
-  // Classic MATLAB 'jet' Lenia colormap (Lenia_icon4.png: dark navy -> royal blue -> cyan -> yellow/gold -> pure vivid red -> deep crimson!)
+  // Classic MATLAB 'jet' Lenia colormap (balanced bitdepth: cobalt blue -> cyan -> gold -> soft crimson peak!)
   vec3 leniaSpectral(float m) {
-    float t = clamp(1.0 - exp(-1.35 * max(m, 0.0)), 0.0, 1.0);
-    // Boost top end slightly so peak creature cores (m ~ 1.1..1.5) reach true vivid red & deep crimson
-    float tj = clamp(t * 1.12, 0.0, 1.0);
-    float r = clamp(1.5 - abs(4.0 * tj - 3.0), 0.0, 1.0);
+    float t = clamp(1.0 - exp(-0.92 * max(m, 0.0)), 0.0, 1.0);
+    float tj = clamp(t * 0.96, 0.0, 0.90);
+    float r = clamp(1.5 - abs(4.0 * tj - 3.0), 0.0, 1.0) * 0.93;
     float g = clamp(1.5 - abs(4.0 * tj - 2.0), 0.0, 1.0);
     float b = clamp(1.5 - abs(4.0 * tj - 1.0), 0.0, 1.0);
     float alpha = smoothstep(0.008, 0.10, m);
-    return vec3(r, g, b) * alpha * 1.08;
+    return vec3(r, g, b) * alpha;
   }
 
   void main() {

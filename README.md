@@ -3,6 +3,9 @@
 Continuous-field artificial life built in pure C (`Accelerate`/vDSP FFT) and real-time WebGL2 (`web/index.html`): motile multi-organ creatures, depletable grazing ecologies with multi-generation fission, dual-resource coexistence, exact mass-conserving contact predation, tag-free physical individuality, and in-world natural selection verified against matched neutral controls.
 
 ## Quick Start (Live Browser Viewer)
+**Play live online (GitHub Pages):** https://alife-osman.github.io/alife-campaign/web/
+
+Or run locally:
 ```sh
 python3 serve.py
 ```
