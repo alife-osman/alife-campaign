@@ -28,19 +28,35 @@ All fields live on a periodic 2D torus $\Omega = [0, N)^2$ ($N = 128$ or $256$).
 
 ### 2.2 Multi-Channel Affinity Field (Non-Reciprocal Interactions)
 Each ordered kernel $k \in \{0, \dots, K-1\}$ maps a source channel $s_k$ to a target channel $t_k$ via a normalized radial Gaussian-ring kernel $K_k$ of radius $R_k = R_{\text{rel},k} R$ ($R = 13\text{ px}$):
-$$K_k(r) = \frac{1}{Z_k} \exp\!\left(-\frac{(r/R_k - r_k)^2}{2 w_k^2}\right) \mathbf{1}_{r < R_k}$$
-Channel affinities combine signed growth bells $G_k(u) = 2 \exp\!\left(-\frac{(u - \mu_k)^2}{2 \sigma_k^2}\right) - 1$:
-$$U_c = \sum_{k:\, t_k = c} h_k \, G_k(K_k * A_{s_k})$$
+
+$$
+K_k(r) = \frac{1}{Z_k} \exp\left(-\frac{(r/R_k - r_k)^2}{2 w_k^2}\right) \mathbf{1}_{r < R_k}
+$$
+
+Channel affinities combine signed growth bells $G_k(u) = 2 \exp\left(-\frac{(u - \mu_k)^2}{2 \sigma_k^2}\right) - 1$:
+
+$$
+U_c = \sum_{k:\, t_k = c} h_k \, G_k(K_k * A_{s_k})
+$$
+
 Because $h_{a \to b} \neq h_{b \to a}$ (and kernels differ in radius/ring structure), multi-channel bodies spontaneously break parity symmetry and self-propel.
 
 ### 2.3 Dimensionally Scaled Advection & Steric Pressure
-Because $|\nabla U_c| \sim 1/R$, scaling affinity gradients by $\lambda_u \sim O(R)$ (`flow_scale` $\in [8, 26]$) recovers fast motility while preserving steric collision avoidance:
-$$\alpha(M) = \operatorname{clip}\!\left(\left(\frac{M}{\theta_A}\right)^n,\, 0,\, 1\right), \qquad \mathbf{F}_c = (1 - \alpha)\,\lambda_u \nabla U_c - \alpha\,\lambda_p \nabla M$$
-Gradients $\nabla U_c, \nabla M$ are computed with an isotropic $3 \times 3$ Sobel stencil to minimize grid-axis bias. Displacements $\Delta \mathbf{x}_c = \Delta t\,\mathbf{F}_c$ are clamped to $|\Delta \mathbf{x}_c| \le d_{\max}$ (`1.6 px`).
+Because $\lvert \nabla U_c \rvert \sim 1/R$, scaling affinity gradients by $\lambda_u \sim O(R)$ (`flow_scale` $\in [8, 26]$) recovers fast motility while preserving steric collision avoidance:
+
+$$
+\alpha(M) = \operatorname{clip}\left(\left(\frac{M}{\theta_A}\right)^n,\, 0,\, 1\right), \qquad \mathbf{F}_c = (1 - \alpha)\,\lambda_u \nabla U_c - \alpha\,\lambda_p \nabla M
+$$
+
+Gradients $\nabla U_c, \nabla M$ are computed with an isotropic $3 \times 3$ Sobel stencil to minimize grid-axis bias. Displacements $\Delta \mathbf{x}_c = \Delta t\,\mathbf{F}_c$ are clamped to $\lvert \Delta \mathbf{x}_c \rvert \le d_{\max}$ (`1.6 px`).
 
 ### 2.4 Exact Mass-Conserving Reintegration Tracking
 Each cell's mass $A_c(\mathbf{x})$ is transported as a square kernel of half-width $s = 0.55$ centered at $\mathbf{p} = \mathbf{x} + \Delta \mathbf{x}_c$, distributed onto overlapping cells by exact 2D box-overlap area:
-$$w_j(p) = \frac{\max\!\big(0,\; \min(p + s, j + \tfrac{1}{2}) - \max(p - s, j - \tfrac{1}{2})\big)}{2s}, \qquad W_{i,j}(\mathbf{p}) = w_i(p_x)\,w_j(p_y)$$
+
+$$
+w_j(p) = \frac{\max\left(0,\; \min(p + s, j + \tfrac{1}{2}) - \max(p - s, j - \tfrac{1}{2})\right)}{2s}, \qquad W_{i,j}(\mathbf{p}) = w_i(p_x)\,w_j(p_y)
+$$
+
 - **C engine (`src/sim_core.c`):** Exact scatter formulation.
 - **WebGL2 GPU shader (`web/index.html`):** Exact gather formulation over the $7 \times 7$ neighborhood (mathematically identical since $d_{\max} + s < 2.5 < 3$, guaranteeing strict 100% mass conservation in the advection step).
 
@@ -48,13 +64,29 @@ $$w_j(p) = \frac{\max\!\big(0,\; \min(p + s, j + \tfrac{1}{2}) - \max(p - s, j -
 After conservative advection, biomass exchanges mass with the depletable nutrient field $F$:
 
 1. **Food dynamics** (slow regeneration, weak diffusion, biomass grazing):
-   $$\frac{\partial F}{\partial t} = r_F (1 - F) + D_F \nabla^2 F - \kappa M F$$
+
+   $$
+   \frac{\partial F}{\partial t} = r_F (1 - F) + D_F \nabla^2 F - \kappa M F
+   $$
+
 2. **Body-scale nutrient & organ circulation** (Gaussian blur of width $\sigma_{\text{circ}} = 9\text{ px}$, spanning an organism's head-to-tail diameter):
-   $$\tilde{F} = K_{\text{circ}} * F, \qquad \bar{A}_c = K_{\text{circ}} * A_c, \qquad \bar{M} = \sum_{c=0}^{C-1} \bar{A}_c$$
+
+   $$
+   \tilde{F} = K_{\text{circ}} * F, \qquad \bar{A}_c = K_{\text{circ}} * A_c, \qquad \bar{M} = \sum_{c=0}^{C-1} \bar{A}_c
+   $$
+
 3. **Cooperative Allee gate** (prevents trace diffuse dust $M \ll M_0$ from turning into Fisher-KPP reaction waves):
-   $$\operatorname{Allee}(M) = \frac{M^2}{M^2 + M_0^2}$$
+
+   $$
+   \operatorname{Allee}(M) = \frac{M^2}{M^2 + M_0^2}
+   $$
+
 4. **Body-scale stoichiometric homeostasis & basal metabolic decay:**
-   $$H_c = \operatorname{clip}\!\left(\frac{\bar{M}/C}{\bar{A}_c + 0.05\,\bar{M}},\; 0.1,\; 2.5\right)^p, \qquad \frac{\partial A_c}{\partial t}\Big|_{\text{meta}} = \eta\,\tilde{F}\,\operatorname{Allee}(M)\,H_c\,A_c - \mu_{\text{decay}} A_c$$
+
+   $$
+   H_c = \operatorname{clip}\left(\frac{\bar{M}/C}{\bar{A}_c + 0.05\,\bar{M}},\; 0.1,\; 2.5\right)^p, \qquad \left.\frac{\partial A_c}{\partial t}\right\rvert_{\text{meta}} = \eta\,\tilde{F}\,\operatorname{Allee}(M)\,H_c\,A_c - \mu_{\text{decay}} A_c
+   $$
+
    Notice that new tissue of channel $c$ is still synthesized **exclusively within channel $c$** (never smearing one organ into another), while $H_c$ automatically throttles over-represented organs, boosts under-represented organs, and starves incomplete single-channel fragments ($\bar{A}_c \approx \bar{M} \implies H_c \approx 0.48^p$).
 
 **Physical rationale for the Motility Advantage:** A stationary body depletes local food to $F_{\text{stat}} \approx \frac{r_F}{r_F + \kappa \bar{M}} \ll \frac{\mu_{\text{decay}}}{\eta}$ and shrinks/starves in its own depletion hole. A swimmer continually enters fresh food ahead of its grazed wake ($\tilde{F} > \frac{\mu_{\text{decay}}}{\eta}$), gains mass, and undergoes spontaneous physical fission when its mass exceeds its single-soliton stability limit.
@@ -162,7 +194,7 @@ Both 10,000-step multi-generation grazing ecologies are now live in `web/index.h
 
 ## 7. Priority 3 — Multi-Species Coexistence & Emergent Trophic Predation (Solved!)
 
-We extended the engine ([sim_core.h](file:///Users/aosman/alife-campaign/src/sim_core.h), [sim_core.c](file:///Users/aosman/alife-campaign/src/sim_core.c)) to support up to 6 matter channels (3 species sharing total steric pressure $M = \sum_c A_c$), 2 nutrient fields ($F_0, F_1$), per-species stoichiometric homeostasis, and local contact predation + cross-species chase/flee kernels (`h > 0` pursuit, `h < 0` evasion).
+We extended the engine ([sim_core.h](src/sim_core.h), [sim_core.c](src/sim_core.c)) to support up to 6 matter channels (3 species sharing total steric pressure $M = \sum_c A_c$), 2 nutrient fields ($F_0, F_1$), per-species stoichiometric homeostasis, and local contact predation + cross-species chase/flee kernels (`h > 0` pursuit, `h < 0` evasion).
 
 ### Organism Catalog Used in Priority 3
 - **Medusa (`C2_top1`):** Fast compact jellyfish cruiser (`0.41 px/step`), amber-coral cap + cyan core.
@@ -203,10 +235,10 @@ We extended the engine ([sim_core.h](file:///Users/aosman/alife-campaign/src/sim
 
 ## 8. Priority 4 — In-World Evolution by Natural Selection (Audited & Verified)
 
-We built a continuous-field evolutionary engine ([evo_core.h](file:///Users/aosman/alife-campaign/src/evo_core.h), [evo_core.c](file:///Users/aosman/alife-campaign/src/evo_core.c)) carrying 3 advected heritable genes per pixel $\Theta = (g_{\text{drive}}, g_{\text{niche}}, g_{\text{neutral}}) \in [0, 1]^3$ — with **zero external fitness function**. All genes (including the concurrent neutral dummy gene $g_{\text{neutral}}$) undergo identical zero-mean, growth-gated organism-scale Gaussian mutations ($\sigma = 0.09, r = 9\text{ px}$) with **reflective $[0, 1]$ boundaries** (guaranteeing zero edge-accumulation bias under neutral drift).
+We built a continuous-field evolutionary engine ([evo_core.h](src/evo_core.h), [evo_core.c](src/evo_core.c)) carrying 3 advected heritable genes per pixel $\Theta = (g_{\text{drive}}, g_{\text{niche}}, g_{\text{neutral}}) \in [0, 1]^3$ — with **zero external fitness function**. All genes (including the concurrent neutral dummy gene $g_{\text{neutral}}$) undergo identical zero-mean, growth-gated organism-scale Gaussian mutations ($\sigma = 0.09, r = 9\text{ px}$) with **reflective $[0, 1]$ boundaries** (guaranteeing zero edge-accumulation bias under neutral drift).
 
 ### Key Mechanistic Discovery: Blending vs. WTA vs. Plantec (2023) Stochastic Mixing
-Following peer-review critique of deterministic Winner-Take-All (`MIX_WTA`) majority bias and citation verification of Plantec et al. (2023) (*Flow-Lenia: Mass Conservation for the Study of Virtual Creatures in Continuous Cellular Automata*, which uses **unbiased mass-proportional stochastic sampling**, $p_i = m_i / \sum_j m_j$), we implemented and audited all three mixing rules in [exp5c_heredity_and_stochastic.c](file:///Users/aosman/alife-campaign/experiments/exp5c_heredity_and_stochastic.c):
+Following peer-review critique of deterministic Winner-Take-All (`MIX_WTA`) majority bias and citation verification of Plantec et al. (2023) (*Flow-Lenia: Mass Conservation for the Study of Virtual Creatures in Continuous Cellular Automata*, which uses **unbiased mass-proportional stochastic sampling**, $p_i = m_i / \sum_j m_j$), we implemented and audited all three mixing rules in [exp5c_heredity_and_stochastic.c](experiments/exp5c_heredity_and_stochastic.c):
 
 - **`MIX_AVERAGE` (blending):** Colliding creatures average genomes back toward `0.50`, collapsing population `sd = 0.03` (`0/5` speciation) and turning `17/28` colliding crowd bodies into blended intermediates.
 - **`MIX_WTA` (deterministic majority):** Stops blending (`mid = 0`), but introduces deterministic majority bias where larger incoming packets repeatedly overwrite boundary pixels.
@@ -232,8 +264,8 @@ Starting from 100% clonal pale generalist Medusa ancestors (`g1 = 0.50`, `g2_neu
 | **`STOCH_CTRL1F` seed 1 (1-Food Null)** | `2.5 / 78.7 / 0.6` (`0.12`) | `4.4 / 30.0 / 0.0` (`0.18`) | `33`: `0` / `0` / **`29`** / `1` | `0.37` (`0.59`) |
 | **`STOCH_CTRL1F` seed 2 (1-Food Null)** | `7.5 / 57.4 / 7.8` (`0.18`) | `2.4 / 68.0 / 6.2` (`0.16`) | `32`: `1` / `1` / **`24`** / `3` | `0.47` (`0.54`) |
 
-- **What Is Proven (Disruptive Selection at Tissue/Lineage Level):** Under strictly unbiased Plantec `MIX_STOCHASTIC`, **3/3 dual-food runs** completely eliminated generalists (`0.0%` mid-valley pixels, `0` generalist bodies) and split into ~50/50 discrete Amber ($F_0$) and Violet ($F_1$) specialist tissue (`sd = 0.43–0.46`), cleanly beating both the concurrent neutral marker (`NEUT`, `sd = 0.21–0.28`) and single-food controls (`STOCH_CTRL1F`, `57–79%` generalist, `0/2` false positives; see [evo5c_stoch_spec1.png](file:///Users/aosman/alife-campaign/results/evo5c_stoch_spec1.png) vs. [evo5c_stoch_ctrl.png](file:///Users/aosman/alife-campaign/results/evo5c_stoch_ctrl.png)).
-- **Critical Organism-Level Finding (Pure Specialists + Emergent Chimeric Symbionts):** Non-blending mixing stops *blending*, not physical *mass exchange* across collisions. Alongside **`15–25` (`27%–41%`) pure specialist bodies** (`pureAmb = 8–13`, `pureVio = 7–12`), **`34–40` (`56%–73%`) of bodies are two-genome chimeras** (`F_ST = 0.23–0.35`, matching neutral `F_ST = 0.23–0.36`). Visual inspection of [evo5c_stoch_spec1.png](file:///Users/aosman/alife-campaign/results/evo5c_stoch_spec1.png) reveals why chimerism is actually *favored* here: pairing an Amber ($F_0$) cap with a Gold ($F_1$) core (or Violet cap with Cyan core) lets one body harvest **both** foods at 100% per-pixel specialist efficiency while body-scale homeostasis balances the two organs — **emergent two-genome symbiogenesis / division of labor** that bypasses the single-cell generalist penalty!
+- **What Is Proven (Disruptive Selection at Tissue/Lineage Level):** Under strictly unbiased Plantec `MIX_STOCHASTIC`, **3/3 dual-food runs** completely eliminated generalists (`0.0%` mid-valley pixels, `0` generalist bodies) and split into ~50/50 discrete Amber ($F_0$) and Violet ($F_1$) specialist tissue (`sd = 0.43–0.46`), cleanly beating both the concurrent neutral marker (`NEUT`, `sd = 0.21–0.28`) and single-food controls (`STOCH_CTRL1F`, `57–79%` generalist, `0/2` false positives; see [evo5c_stoch_spec1.png](results/evo5c_stoch_spec1.png) vs. [evo5c_stoch_ctrl.png](results/evo5c_stoch_ctrl.png)).
+- **Critical Organism-Level Finding (Pure Specialists + Emergent Chimeric Symbionts):** Non-blending mixing stops *blending*, not physical *mass exchange* across collisions. Alongside **`15–25` (`27%–41%`) pure specialist bodies** (`pureAmb = 8–13`, `pureVio = 7–12`), **`34–40` (`56%–73%`) of bodies are two-genome chimeras** (`F_ST = 0.23–0.35`, matching neutral `F_ST = 0.23–0.36`). Visual inspection of [evo5c_stoch_spec1.png](results/evo5c_stoch_spec1.png) reveals why chimerism is actually *favored* here: pairing an Amber ($F_0$) cap with a Gold ($F_1$) core (or Violet cap with Cyan core) lets one body harvest **both** foods at 100% per-pixel specialist efficiency while body-scale homeostasis balances the two organs — **emergent two-genome symbiogenesis / division of labor** that bypasses the single-cell generalist penalty!
 - **Honest Caveats:**
   1. Because physical collisions exchange mass between bodies (`neut F_ST ≈ 0.25–0.35` over 18k steps), this produces **coexisting pure specialists + chimeric symbionts**, not reproductively isolated pure-breeding species (which would require lower collision exchange or kin-recognition / assortative repulsion).
   2. Speciation acted on a 1D metabolic/diet gene while body-plan kernels remained fixed (Medusa); evolving morphological kernels simultaneously is an open next step.
@@ -248,38 +280,44 @@ Starting from 100% clonal pale generalist Medusa ancestors (`g1 = 0.50`, `g2_neu
 ## 9. Priority 4 Extended — Motility, Pure Physical Morphology, and Predator–Prey Coevolution (All Unbiased `MIX_STOCHASTIC`, 18,000 Steps)
 
 #### Experiment 6A — Bidirectional Pure-Motility Evolution (`exp6a_motility_evo.c`, proportional `rep_scale` so body size stays constant)
-- **`RICH_DOWN` (`init = 0.88`, 3 seeds):** Massive downward selection in **3/3 seeds** — `DRIVE` plummeted from `0.88 → 0.129, 0.120, 0.130` (`Δ = -0.754`) vs. matched concurrent neutral `0.734, 0.715, 0.693` (`-0.59` below neutral!). Fast swimmers abandoned motility and evolved into a wall-to-wall reef of sessile circular polyps (`M ≈ 61,000`, [evo6a_rich_down.png](file:///Users/aosman/alife-campaign/results/evo6a_rich_down.png)).
-- **`SPARSE_UP` (`init = 0.12`, 3 seeds):** `2/3` seeds beat neutral strongly (`0.379 vs 0.218`, `0.311 vs 0.137`) while `s=2` stayed slow (`0.159 vs 0.286`), giving a modest mean upward push (`0.283 vs 0.214`) as faster swimmers carved fresh feeding tracks ([evo6a_sparse_up.png](file:///Users/aosman/alife-campaign/results/evo6a_sparse_up.png)).
+- **`RICH_DOWN` (`init = 0.88`, 3 seeds):** Massive downward selection in **3/3 seeds** — `DRIVE` plummeted from `0.88 → 0.129, 0.120, 0.130` (`Δ = -0.754`) vs. matched concurrent neutral `0.734, 0.715, 0.693` (`-0.59` below neutral!). Fast swimmers abandoned motility and evolved into a wall-to-wall reef of sessile circular polyps (`M ≈ 61,000`, [evo6a_rich_down.png](results/evo6a_rich_down.png)).
+- **`SPARSE_UP` (`init = 0.12`, 3 seeds):** `2/3` seeds beat neutral strongly (`0.379 vs 0.218`, `0.311 vs 0.137`) while `s=2` stayed slow (`0.159 vs 0.286`), giving a modest mean upward push (`0.283 vs 0.214`) as faster swimmers carved fresh feeding tracks ([evo6a_sparse_up.png](results/evo6a_sparse_up.png)).
 
 #### Experiment 6B — Pure Physical Morphological Evolution (`exp6b_morpho_evo.c`, ZERO Metabolic Bonus!)
 Gene `g0 ∈ [0, 1]` modifies **ONLY physical Flow-Lenia kernel weights $(h_1, h_2)$ and steric body-plan parameters $(\theta_A, r_{\text{rep}})$** (`0.0` = compact fast dart `rad ≈ 7.0, spd ≈ 0.49` ↔ `1.0` = wide inflated slow glider `rad ≈ 9.3, spd ≈ 0.14`), with **zero metabolic cost or food bonus attached to `g0`**:
-- **`SPARSE_GLIDER` (`init = 0.82`, 3 seeds):** Pure physics sculpted wide gliders into compact streamlined torpedoes in **3/3 seeds** (`MORPH = 0.569, 0.454, 0.289`, mean `Δ = -0.383` vs. neutral `0.805, 0.716, 0.649`, mean `Δ = -0.097`; radius shrank **`8.5 → 5.6 px`**, [evo6b_sparse_morph.png](file:///Users/aosman/alife-campaign/results/evo6b_sparse_morph.png)).
-- **`RICH_DART` (`init = 0.18`, 3 seeds):** Pure physics sculpted compact darts in the **opposite direction** into huge lattice-cored radiolarian disks in **3/3 seeds** (`MORPH = 0.367, 0.530, 0.617`, mean `Δ = +0.325` vs. neutral `0.322, 0.299, 0.259`, mean `Δ = +0.113`; radius inflated **`7.1 → 10.2 px`**, [evo6b_rich_morph.png](file:///Users/aosman/alife-campaign/results/evo6b_rich_morph.png)).
+- **`SPARSE_GLIDER` (`init = 0.82`, 3 seeds):** Pure physics sculpted wide gliders into compact streamlined torpedoes in **3/3 seeds** (`MORPH = 0.569, 0.454, 0.289`, mean `Δ = -0.383` vs. neutral `0.805, 0.716, 0.649`, mean `Δ = -0.097`; radius shrank **`8.5 → 5.6 px`**, [evo6b_sparse_morph.png](results/evo6b_sparse_morph.png)).
+- **`RICH_DART` (`init = 0.18`, 3 seeds):** Pure physics sculpted compact darts in the **opposite direction** into huge lattice-cored radiolarian disks in **3/3 seeds** (`MORPH = 0.367, 0.530, 0.617`, mean `Δ = +0.325` vs. neutral `0.322, 0.299, 0.259`, mean `Δ = +0.113`; radius inflated **`7.1 → 10.2 px`**, [evo6b_rich_morph.png](results/evo6b_rich_morph.png)).
 - **6/6 seeds beat matched concurrent neutral markers in opposite ecological directions from pure hydrodynamics & steric body-plan physics alone.**
 
 #### Experiment 6C — Predator–Prey Coevolution (`exp6c_predprey_coevo.c`, Exact Mass-Conserving Contact Eating `r ≤ 2 px, ε = 0.7000`)
 Both Prey (Medusa: evasion `flee_h` + burst speed vs. `0.006 g^2` alertness cost) and Predator (Manta: pursuit `chase_h` + chase speed vs. `0.0035 g^2` hunting cost) started at `init = 0.25` (with matched concurrent neutral markers at `0.25`) under exact conservative contact eating (`audited eff = 0.7000` in 3/3 runs):
-- **Prey Evasion Defense (`COEVO_PRED` vs. `NO_PRED_CTL`, 3 seeds each):** **3/3 non-overlapping separation!** With predators present, prey maintained significantly higher evasion **`0.395, 0.459, 0.462` (mean `0.439`)** than identical cost-paying prey without predators **`0.301, 0.289, 0.334` (mean `0.308`, diff `+0.131`, `+42%`)** while concurrent neutral markers were virtually identical (`0.584` vs `0.557`; see [evo6c_coevo_s1.png](file:///Users/aosman/alife-campaign/results/evo6c_coevo_s1.png) vs. [evo6c_nopred_s1.png](file:///Users/aosman/alife-campaign/results/evo6c_nopred_s1.png)).
+- **Prey Evasion Defense (`COEVO_PRED` vs. `NO_PRED_CTL`, 3 seeds each):** **3/3 non-overlapping separation!** With predators present, prey maintained significantly higher evasion **`0.395, 0.459, 0.462` (mean `0.439`)** than identical cost-paying prey without predators **`0.301, 0.289, 0.334` (mean `0.308`, diff `+0.131`, `+42%`)** while concurrent neutral markers were virtually identical (`0.584` vs `0.557`; see [evo6c_coevo_s1.png](results/evo6c_coevo_s1.png) vs. [evo6c_nopred_s1.png](results/evo6c_nopred_s1.png)).
 - **Predator Pursuit (`CHASE`, Honest Equilibrium Result):** Evolved up from `0.25` to **`0.440, 0.570, 0.322` (mean `0.444`)**, slightly below the zero-cost concurrent neutral marker (`0.527`, diff `-0.083`) because the quadratic hunting cost (`0.0035 g^2`) more than doubles basal predator mortality (`0.0030 → 0.0065`) in a prey-rich ocean (`n = 34–43`), creating an intermediate hunting ESS around `~0.44`.
 
 #### Experiment 7 — Physical Allorecognition ("Immune Membrane") & Price-Equation Test (`exp7_individuality_price.c`, Unbiased `MIX_STOCHASTIC`)
-To address the **transition to individuality / matter-level vs. body-level selection** critique (Price equation), we added a 2D polymorphic surface-identity (MHC) field $\mathbf{k}(\mathbf{x}) = (k_0, k_1) \in [0,1]^2$ with an **exact 4-FFT long-range non-self repulsion gradient** $\mathbf{F}_{\text{allo}} = -c_{\text{allo}}\nabla_{\mathbf{x}}[K_c * (M\|\mathbf{k}_y - \mathbf{k}_x\|^2)]$ in [evo_core.c](file:///Users/aosman/alife-campaign/src/evo_core.c). Clonal self-tissue cancels algebraically to exact zero (`0.000000`), while non-self membranes deflect smoothly at $\sigma = 9\text{ px}$ range *before* colliding:
+To address the **transition to individuality / matter-level vs. body-level selection** critique (Price equation), we added a 2D polymorphic surface-identity (MHC) field $\mathbf{k}(\mathbf{x}) = (k_0, k_1) \in [0,1]^2$ with an **exact 4-FFT long-range non-self repulsion gradient**:
+
+$$
+\mathbf{F}_{\text{allo}} = -c_{\text{allo}}\nabla_{\mathbf{x}}\left[K_c * \left(M \lVert \mathbf{k}_y - \mathbf{k}_x \rVert^2\right)\right]
+$$
+
+Implemented in [evo_core.c](src/evo_core.c), clonal self-tissue cancels algebraically to exact zero (`0.000000`), while non-self membranes deflect smoothly at $\sigma = 9\text{ px}$ range *before* colliding:
 - **Part 1 — Passive Independent Neutral-Tag $F_{\text{ST}}$ (16-swimmer crowd, 2,000 steps, 0 mut):**
   - `allo_rep = 0.0`: `11` pure0 / `10` pure1 / `7` chimeras, `intra_sd = 0.114`, passive neutral **`F_ST = 0.697`**
   - `allo_rep = 80.0`: `10` pure0 / `18` pure1 / **`0` chimeras**, `intra_sd = 0.007`, passive neutral **`F_ST = 0.992`**
   - `allo_rep = 160.0`: `9` pure0 / `16` pure1 / **`0` chimeras**, `intra_sd = 0.000`, passive neutral **`F_ST = 1.000`** *(100% pure organism-level individuality from pure PDE physics!)*
 - **Part 2 — Sympatric Speciation with Allorecognition (`allo_rep = 140`, 18,000 steps, 3 seeds):**
-  - `F_ST` nearly doubled (`0.23–0.35 → 0.40–0.43`; `neut F_ST: 0.24 → 0.40–0.51`) and pure specialist bodies grew to **`27–32` per run** (`pureAmb = 10–15, pureVio = 17–19`), while two-organ chimeras (`38–44`) *still* formed inside clonal same-MHC lineages whenever a single-organ mutation gave Amber-cap + Gold-core division of labor ([evo7_allo_spec1.png](file:///Users/aosman/alife-campaign/results/evo7_allo_spec1.png)).
+  - `F_ST` nearly doubled (`0.23–0.35 → 0.40–0.43`; `neut F_ST: 0.24 → 0.40–0.51`) and pure specialist bodies grew to **`27–32` per run** (`pureAmb = 10–15, pureVio = 17–19`), while two-organ chimeras (`38–44`) *still* formed inside clonal same-MHC lineages whenever a single-organ mutation gave Amber-cap + Gold-core division of labor ([evo7_allo_spec1.png](results/evo7_allo_spec1.png)).
 - **Part 3 — Honest Price-Equation Test on `6A SPARSE_UP` (`allo_rep = 140`, 18,000 steps, 3 seeds):**
-  - Achieved **92–94% pure organism-level heritability over 18,000 steps (`F_ST = 0.92, 0.93, 0.94`; `neut F_ST = 0.82–0.94`)** — visually 100% pure solid-colored swimmers ([evo7_allo_mot1.png](file:///Users/aosman/alife-campaign/results/evo7_allo_mot1.png)).
+  - Achieved **92–94% pure organism-level heritability over 18,000 steps (`F_ST = 0.92, 0.93, 0.94`; `neut F_ST = 0.82–0.94`)** — visually 100% pure solid-colored swimmers ([evo7_allo_mot1.png](results/evo7_allo_mot1.png)).
   - **Honest Result:** Even at `F_ST = 0.93`, `DRIVE` (`0.288, 0.202, 0.259`) stayed indistinguishable from matched neutral (`0.281, 0.253, 0.259`, mean diff `-0.015`). This cleanly disproves low $F_{\text{ST}}$ as the bottleneck for `6A SPARSE_UP`: at `init = 0.12` (`~0.12 px/step`), `37–51` swimmers already outrun local food depletion comfortably, so the selection gradient above `0.12 px/step` is genuinely ecological/flat rather than masked by chimerism.
 
 #### Experiment 8A & 8B — Open-Ended Multi-Gene Morphological Radiation (`exp8a_morph_pred_radiation.c`, `exp8b_c3_radiation.c`, ZERO Metabolic Bonus!)
 - **8A (Free 6-Gene `C = 2` Morphology: `h00, h01, h10, h11, theta_A, rep_scale`, Two-Biome Desert/Reef × Conservative Predation, 18,000 steps):**
-  - **Biome divergence (3/3):** Sparse Desert evolved compact darting swimmers (`rad = 5.6 px, cmp = 3.07`); Rich Reef evolved multi-lobed siphonophore colonies (`rad = 7.3 px, cmp = 4.53`; [exp8a_nopred_s1.png](file:///Users/aosman/alife-campaign/results/exp8a_nopred_s1.png)).
-  - **Predation sculpting (3/3 non-overlapping, `eff = 0.7000`):** Adding conservative Manta predators ([exp8a_pred_s1.png](file:///Users/aosman/alife-campaign/results/exp8a_pred_s1.png)) pruned slow Reef colonies back into smaller, higher-repulsion escape morphs (`rad: 7.3 → 6.3 px`, `rep: 10.9 → 12.5`), raised 6D morphological novelty (`0.54 → 0.61`), and nearly **doubled organism heritability (`F_ST: 0.39 → 0.72`)**.
-  - **5/5 Solo-Viable Novel Body Plans** ([exp8a_gallery_silky.png](file:///Users/aosman/alife-campaign/results/exp8a_gallery_silky.png)): Double-capped barbell, spontaneous reversed-polarity swimmer (`h10 = 1.33 >> h01 = 0.70`), twin-winged glider, hollow-ring horseshoe, and high-repulsion dart.
+  - **Biome divergence (3/3):** Sparse Desert evolved compact darting swimmers (`rad = 5.6 px, cmp = 3.07`); Rich Reef evolved multi-lobed siphonophore colonies (`rad = 7.3 px, cmp = 4.53`; [exp8a_nopred_s1.png](results/exp8a_nopred_s1.png)).
+  - **Predation sculpting (3/3 non-overlapping, `eff = 0.7000`):** Adding conservative Manta predators ([exp8a_pred_s1.png](results/exp8a_pred_s1.png)) pruned slow Reef colonies back into smaller, higher-repulsion escape morphs (`rad: 7.3 → 6.3 px`, `rep: 10.9 → 12.5`), raised 6D morphological novelty (`0.54 → 0.61`), and nearly **doubled organism heritability (`F_ST: 0.39 → 0.72`)**.
+  - **5/5 Solo-Viable Novel Body Plans** ([exp8a_gallery_silky.png](results/exp8a_gallery_silky.png)): Double-capped barbell, spontaneous reversed-polarity swimmer (`h10 = 1.33 >> h01 = 0.70`), twin-winged glider, hollow-ring horseshoe, and high-repulsion dart.
 - **8B (Free 11-Gene `C = 3` Morphology: ALL 9 kernel weights `h[0..8]` + `theta_A` + `rep_scale`, Two-Biome Desert/Reef, 18,000 steps):**
-  - **3/3 seeds** evolved high 11D novelty (`nov = 0.87–0.95`), retained all 3 living tissues (`H = 0.70–0.88`), and **2–3× increased shape complexity** in the Rich Reef (`cmp = 3.64–5.51, rad = 7.5–10.4 px`) vs. Sparse Desert (`cmp = 1.92–2.02, rad = 5.6–6.0 px`; [exp8b_c3_ocean_s1.png](file:///Users/aosman/alife-campaign/results/exp8b_c3_ocean_s1.png)).
-  - **7/7 Solo-Viable Novel 3-Organ Body Plans** ([exp8b_c3_gallery_silky.png](file:///Users/aosman/alife-campaign/results/exp8b_c3_gallery_silky.png), saved in [exp8b_evolved_genomes.json](file:///Users/aosman/alife-campaign/results/exp8b_evolved_genomes.json)): including sign-flipped tissue couplings, 3-stage tandem rockets, triple-sphere satellite systems, and hollow emerald-looped swimmers!
+  - **3/3 seeds** evolved high 11D novelty (`nov = 0.87–0.95`), retained all 3 living tissues (`H = 0.70–0.88`), and **2–3× increased shape complexity** in the Rich Reef (`cmp = 3.64–5.51, rad = 7.5–10.4 px`) vs. Sparse Desert (`cmp = 1.92–2.02, rad = 5.6–6.0 px`; [exp8b_c3_ocean_s1.png](results/exp8b_c3_ocean_s1.png)).
+  - **7/7 Solo-Viable Novel 3-Organ Body Plans** ([exp8b_c3_gallery_silky.png](results/exp8b_c3_gallery_silky.png), saved in [exp8b_evolved_genomes.json](results/exp8b_evolved_genomes.json)): including sign-flipped tissue couplings, 3-stage tandem rockets, triple-sphere satellite systems, and hollow emerald-looped swimmers!
 - **Live on GPU (`web/index.html` Preset 2):** **Live Evolution — Free Morphology (2 Biomes)** runs 4 independent physical body-plan genes (`h01, h10, theta_A, rep_scale`) live across Sparse Desert (left) and Rich Reef (right) at silky `R = 20, dt = 0.12, s = 1.15` smoothness with zero metabolic bonus!

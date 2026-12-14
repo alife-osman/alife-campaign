@@ -9,6 +9,10 @@
 # Raw uncompressed PPM frames (PNGs are kept)
 results/*.ppm
 
+# Local cluster sync & private scratch notes
+/upload.sh
+/NOTE_FOR_CLAUDE*.md
+
 # OS & editor clutter
 .DS_Store
 *.swp

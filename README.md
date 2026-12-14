@@ -29,4 +29,3 @@ Open `http://127.0.0.1:8080` in Chrome, Safari, or Firefox.
 - [`web/index.html`](web/index.html) — Self-contained WebGL2 GPU simulator (`256 × 256` & `512 × 512`, pan/zoom, `Bio` & `Lenia Jet` palettes, tag-free `Membrane Bounce`).
 - [`results/`](results/) — Validated organism genomes (`.json`), Lotka–Volterra time series (`.csv`), and visual snapshots (`.png`).
 - [`DESIGN.md`](DESIGN.md) — Complete equations, parameter budgets, and experimental results.
-- [`NOTE_FOR_CLAUDE_EXP10.md`](NOTE_FOR_CLAUDE_EXP10.md) — Tag-free Super-Gaussian cushion individuality audit (`Leak/1k = 0.005–0.016`, zero rarity bias).
