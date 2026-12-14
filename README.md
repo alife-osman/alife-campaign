@@ -1,0 +1,29 @@
+# Artificial Life Campaign — Flow-Lenia Ecology & Open-Ended Evolution
+
+Continuous-field artificial life built in pure C (`Accelerate`/vDSP FFT) and real-time WebGL2 (`web/index.html`): motile multi-organ creatures, depletable grazing ecologies with multi-generation fission, dual-resource coexistence, exact mass-conserving contact predation, tag-free physical individuality, and in-world natural selection verified against matched neutral controls.
+
+## Quick Start (Live Browser Viewer)
+```sh
+python3 serve.py
+```
+Open `http://127.0.0.1:8080` in Chrome, Safari, or Firefox.
+
+**10 Interactive Worlds in [`web/index.html`](web/index.html):**
+1. **Live Evolution — Speciation (1 Ancestor):** Unbiased Plantec (2023) stochastic inheritance splits a 100% clonal ancestor into Amber & Violet specialists.
+2. **Live Evolution — Free Morphology (2 Biomes):** 4 free physical body-plan genes (`h01, h10, θ_A, rep`) evolve across Sparse Desert vs. Rich Reef (zero metabolic bonus).
+3. **Live Evolution — Emergent Predation (De Novo):** Starts 100% blind Emerald herbivores; Crimson carnivores & pursuit/flight evolve spontaneously (`ε = 0.70`, identical basal decay).
+4. **Predator–Prey Engulfment (Conservative):** Mantas chase and eat fleeing Medusae on touch (`r ≤ 3 px`, exact `ε = 0.70 < 1`).
+5. **Dual-Resource Coexistence (Medusa + Manta)**
+6. **Dual-Resource Coexistence (Medusa + Comet)**
+7. **Competitive Exclusion Control (1 Food, Gause's Law)**
+8. **3-Ch Membrane Swimmers (`C = 3`, Tag-Free Individuality)**
+9. **Glass Orbium & Planarian (Multi-Ring `n_rings = 2`, MATLAB `jet` palette)**
+10. **Classical Orbium Crash (Baseline Lenia)**
+
+## Repository Layout
+- [`src/`](src/) — Core C FFT engine (`sim_core.{h,c}`) and evolutionary genome engine (`evo_core.{h,c}`).
+- [`experiments/`](experiments/) — Reproducible headless experiments (`exp1`–`exp10`, `search_glass_orbium.c`).
+- [`web/index.html`](web/index.html) — Self-contained WebGL2 GPU simulator (`256 × 256` & `512 × 512`, pan/zoom, `Bio` & `Lenia Jet` palettes, tag-free `Membrane Bounce`).
+- [`results/`](results/) — Validated organism genomes (`.json`), Lotka–Volterra time series (`.csv`), and visual snapshots (`.png`).
+- [`DESIGN.md`](DESIGN.md) — Complete equations, parameter budgets, and experimental results.
+- [`NOTE_FOR_CLAUDE_EXP10.md`](NOTE_FOR_CLAUDE_EXP10.md) — Tag-free Super-Gaussian cushion individuality audit (`Leak/1k = 0.005–0.016`, zero rarity bias).

@@ -1,0 +1,15 @@
+# Compiled C binaries
+/bench_fft
+/diag_*
+/exp[0-9]*
+/search_*
+*.o
+*.dSYM/
+
+# Raw uncompressed PPM frames (PNGs are kept)
+results/*.ppm
+
+# OS & editor clutter
+.DS_Store
+*.swp
+*~

@@ -1,0 +1,2202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ALife Campaign — Multi-Species Continuous-Field World</title>
+<style>
+  :root {
+    --bg: #05080d;
+    --panel: #0c121b;
+    --border: #1b2636;
+    --text: #e2ebf5;
+    --muted: #7d92ad;
+    --accent: #38d9a9;
+    --sp0: #ff8c38;
+    --sp1: #e85dff;
+    --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, monospace;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  #stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    position: relative;
+    background: radial-gradient(circle at center, #0a111a 0%, #04060a 100%);
+  }
+  #canvasWrap {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 24px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(56,217,169,0.08);
+  }
+  canvas#simCanvas {
+    display: block;
+    width: min(86vh, calc(100vw - 385px));
+    height: min(86vh, calc(100vw - 385px));
+    cursor: grab;
+  }
+  canvas#simCanvas.dragging { cursor: grabbing; }
+  canvas#simCanvas.crosshair { cursor: crosshair; }
+  #hud {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(6,10,16,0.80);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 7px;
+    padding: 6px 11px;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    display: flex;
+    gap: 13px;
+    flex-wrap: wrap;
+  }
+  #hud span b { font-weight: 600; }
+  .c-sp0 { color: var(--sp0); }
+  .c-sp1 { color: var(--sp1); }
+  .c-acc { color: var(--accent); }
+  #zoomBadge {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    background: rgba(6,10,16,0.80);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 7px;
+    padding: 4px 9px;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #zoomBadge button {
+    background: #172231;
+    border: 1px solid #2b3c52;
+    color: var(--text);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  #zoomBadge button:hover { background: #223349; }
+  #hint {
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  aside {
+    width: 350px;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    padding: 14px 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  h1 { margin: 0; font-size: 15.5px; color: #fff; letter-spacing: 0.02em; }
+  .sub { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.38; }
+  .section {
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .sec-title {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .preset-btn {
+    background: #121a25;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 9px;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.13s ease;
+  }
+  .preset-btn:hover { border-color: #355070; background: #182332; }
+  .preset-btn.active { border-color: var(--accent); background: rgba(56,217,169,0.10); }
+  .preset-btn .ptitle { font-size: 12px; font-weight: 600; display: block; }
+  .preset-btn .pdesc { font-size: 10.5px; color: var(--muted); display: block; margin-top: 2px; line-height: 1.3; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  button.ctrl {
+    flex: 1;
+    background: #151f2d;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 7px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  button.ctrl:hover { background: #1d2b3e; border-color: #3a5270; }
+  button.ctrl.primary { background: rgba(56,217,169,0.16); border-color: var(--accent); color: #b8ffea; }
+  button.ctrl.active-tool { background: rgba(255,140,56,0.18); border-color: var(--sp0); color: #ffd9b8; }
+  button.ctrl.active-size { background: rgba(56,217,169,0.16); border-color: var(--accent); color: #c4ffee; }
+  .slider-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 3px 8px;
+    font-size: 11px;
+    align-items: center;
+  }
+  .slider-row label { color: var(--muted); }
+  .slider-row span.val { color: var(--text); font-variant-numeric: tabular-nums; font-size: 10.5px; }
+  input[type="range"] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 0; }
+  #sparkCanvas {
+    width: 100%;
+    height: 78px;
+    background: #070b10;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: block;
+  }
+  .legend { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted); }
+  #errorBox {
+    display: none;
+    background: rgba(255,107,107,0.15);
+    border: 1px solid var(--danger);
+    color: #ffd0d0;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    max-width: 520px;
+  }
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="errorBox"></div>
+  <div id="canvasWrap">
+    <canvas id="simCanvas"></canvas>
+    <div id="hud">
+      <span>Step <b id="hStep" class="c-acc">0</b></span>
+      <span>S0 <b id="hM0" class="c-sp0">0</b></span>
+      <span id="hM1Wrap">S1 <b id="hM1" class="c-sp1">0</b></span>
+      <span>Food <b id="hFood" class="c-acc">100%</b></span>
+      <span>FPS <b id="hFps">0</b></span>
+    </div>
+    <div id="zoomBadge">
+      <span id="zText">1.0&times;</span>
+      <button id="btnZoomIn">+</button>
+      <button id="btnZoomOut">&minus;</button>
+      <button id="btnResetView">Reset</button>
+    </div>
+  </div>
+  <div id="hint">Scroll/Pinch to zoom (up to 10&times;) &bull; Drag to pan &bull; Double-click to reset view &bull; Bicubic HiDPI microscopy shader</div>
+</main>
+
+<aside>
+  <div>
+    <h1>ALife Campaign — Priority 1&ndash;4</h1>
+    <div class="sub">Motile Flow-Lenia creatures, ecology, conservative predation, &amp; live in-world evolution on GPU.</div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">World Size &amp; Rendering</div>
+    <div class="row">
+      <button class="ctrl" id="size512">512 &times; 512 (Vast)</button>
+      <button class="ctrl active-size" id="size256">256 &times; 256 (Fast)</button>
+    </div>
+    <div class="row">
+      <button class="ctrl active-size" id="rendPixel">Pixel (Sharp)</button>
+      <button class="ctrl" id="rendCrisp">Crisp Cubic</button>
+    </div>
+    <div class="row">
+      <button class="ctrl active-size" id="palBio">Bio (Guilds)</button>
+      <button class="ctrl" id="palSpectral">Lenia Jet</button>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Validated Worlds (Priority 1&ndash;4)</div>
+    <button class="preset-btn active" data-preset="evo_speciation">
+      <span class="ptitle">1. Live Evolution: Speciation (1 Ancestor)</span>
+      <span class="pdesc">100% clonal ancestor splits into Amber &amp; Violet specialists with tag-free Membrane Bounce (95% pure individuals, zero rarity bias!).</span>
+    </button>
+    <button class="preset-btn" data-preset="evo_morph">
+      <span class="ptitle">2. Live Evolution: Free Morphology (2 Biomes)</span>
+      <span class="pdesc">4 free physical body-plan genes (h01, h10, &theta;, rep) evolve across Sparse Desert (left) vs. Rich Reef (right) &mdash; zero metabolic bonus!</span>
+    </button>
+    <button class="preset-btn" data-preset="evo_pred">
+      <span class="ptitle">3. Live Evolution: Emergent Predation (De Novo)</span>
+      <span class="pdesc">Starts 100% blind Emerald herbivores &mdash; watch Crimson carnivores &amp; pursuit/flight evolve spontaneously from physics (&epsilon; = 0.70)!</span>
+    </button>
+    <button class="preset-btn" data-preset="pred_prey">
+      <span class="ptitle">4. Predator&ndash;Prey Engulfment (Conservative)</span>
+      <span class="pdesc">Exact mass-conserving contact eating (r &le; 3 px, &epsilon; = 0.70 &lt; 1): smooth Mantas chase &amp; eat fleeing Medusae on touch.</span>
+    </button>
+    <button class="preset-btn" data-preset="niche_manta">
+      <span class="ptitle">5. Dual-Resource Coexistence (Medusa + Manta)</span>
+      <span class="pdesc">85/15 overlapping diet niches on dual teal/indigo plankton; smooth Medusae &amp; Mantas bounce cleanly and thrive stably.</span>
+    </button>
+    <button class="preset-btn" data-preset="niche_comet">
+      <span class="ptitle">6. Dual-Resource Coexistence (Medusa + Comet)</span>
+      <span class="pdesc">Silky concentric-ringed Comets coexisting alongside pulsing Amber/Cyan Medusae (R=20 smooth physics).</span>
+    </button>
+    <button class="preset-btn" data-preset="ctrl_exclusion">
+      <span class="ptitle">7. Competitive Exclusion Control (1 Food)</span>
+      <span class="pdesc">Same Medusa + Manta on 1 shared food &rarr; watch Medusae outcompete Mantas (Gause's Law).</span>
+    </button>
+    <button class="preset-btn" data-preset="grazing_c3">
+      <span class="ptitle">8. 3-Ch Membrane Swimmers (Tag-Free Indiv.)</span>
+      <span class="pdesc">3-organ crimson/emerald/cobalt swimmers with tag-free Membrane Bounce (91% pure individuals, Leak/1k = 0.007!).</span>
+    </button>
+    <button class="preset-btn" data-preset="glass_orbium">
+      <span class="ptitle">9. Glass Orbium &amp; Planarian (Multi-Ring Lenia)</span>
+      <span class="pdesc">2-ring translucent Flow-Lenia swimmers with nested concentric shells &amp; Lenia Spectral glow &mdash; survives collisions &amp; grazes!</span>
+    </button>
+    <button class="preset-btn" data-preset="orbium_crash">
+      <span class="ptitle">10. Classical Orbium Crash (Baseline Lenia)</span>
+      <span class="pdesc">Plain Classical Lenia gliders collapsing into a static Turing labyrinth on crowd contact.</span>
+    </button>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Controls &amp; Interactive Tool</div>
+    <div class="row">
+      <button class="ctrl primary" id="btnPlay">Pause</button>
+      <button class="ctrl" id="btnReset">Reset</button>
+      <button class="ctrl" id="btnSeed">+Spawn</button>
+    </div>
+    <div class="row">
+      <button class="ctrl active-tool" id="toolPan">Pan</button>
+      <button class="ctrl" id="toolS0">Drop S0</button>
+      <button class="ctrl" id="toolS1">Drop S1</button>
+      <button class="ctrl" id="toolFood">Food</button>
+    </div>
+    <div class="slider-row">
+      <label>Steps / Frame</label><span class="val" id="vSpf">3</span>
+      <input type="range" id="sSpf" min="1" max="8" step="1" value="3">
+    </div>
+    <div class="slider-row">
+      <label>Food Glow Brightness</label><span class="val" id="vFoodVis">1.0</span>
+      <input type="range" id="sFoodVis" min="0.0" max="2.0" step="0.1" value="1.0">
+    </div>
+  </div>
+
+  <div class="section" id="ecoSection">
+    <div class="sec-title">Live Ecology Tuning</div>
+    <div class="slider-row">
+      <label>Food Regen (r_F)</label><span class="val" id="vRegen">0.0070</span>
+      <input type="range" id="sRegen" min="0.001" max="0.020" step="0.0005" value="0.007">
+    </div>
+    <div class="slider-row">
+      <label>Grazing Gain (&eta;)</label><span class="val" id="vGain">0.082</span>
+      <input type="range" id="sGain" min="0.02" max="0.14" step="0.002" value="0.082">
+    </div>
+    <div class="slider-row">
+      <label>Contact Eat Rate (&lambda;)</label><span class="val" id="vPredEat">0.20</span>
+      <input type="range" id="sPredEat" min="0.00" max="0.60" step="0.02" value="0.20">
+    </div>
+    <div class="slider-row">
+      <label>Trophic Efficiency (&epsilon; &lt; 1)</label><span class="val" id="vPredEff">0.70</span>
+      <input type="range" id="sPredEff" min="0.00" max="0.95" step="0.05" value="0.70">
+    </div>
+    <div class="slider-row">
+      <label>Homeostasis (p)</label><span class="val" id="vHomeo">1.50</span>
+      <input type="range" id="sHomeo" min="0.00" max="2.50" step="0.10" value="1.50">
+    </div>
+    <div class="slider-row">
+      <label>Membrane Bounce (Indiv.)</label><span class="val" id="vAllo">65</span>
+      <input type="range" id="sAllo" min="0" max="120" step="5" value="65">
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Live Ecosystem Telemetry</div>
+    <canvas id="sparkCanvas" width="310" height="78"></canvas>
+    <div class="legend" id="sparkLegend">
+      <span style="color:var(--sp0)" id="leg0">&mdash; S0 Biomass</span>
+      <span style="color:var(--sp1)" id="leg1">&mdash; S1 Biomass</span>
+      <span style="color:var(--accent)" id="leg2">&mdash; Food %</span>
+    </div>
+  </div>
+</aside>
+
+<script>
+(() => {
+  const canvas = document.getElementById('simCanvas');
+  const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: false });
+  const errBox = document.getElementById('errorBox');
+
+  function showError(msg) {
+    errBox.style.display = 'block';
+    errBox.textContent = msg;
+    document.getElementById('canvasWrap').style.display = 'none';
+  }
+  if (!gl) {
+    showError('WebGL2 context could not be created. If you are in Chrome and just saw a GPU hiccup, close & reopen this tab (or check chrome://settings/system -> "Use graphics acceleration").');
+    return;
+  }
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    running = false;
+    showError('WebGL2 GPU context was lost. Please close and reopen this tab to restore it.');
+  });
+  const extFloat = gl.getExtension('EXT_color_buffer_float');
+  const extHalf = gl.getExtension('EXT_color_buffer_half_float');
+  if (!extFloat && !extHalf) { showError('EXT_color_buffer_float is not supported.'); return; }
+  const TEX_FMT = extFloat ? gl.RGBA32F : gl.RGBA16F;
+  const TEX_TYPE = extFloat ? gl.FLOAT : gl.HALF_FLOAT;
+
+  // Match canvas backing resolution to native Retina HiDPI for razor-sharp bicubic curves
+  function resizeCanvasHiDPI() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(512, Math.round(rect.width * dpr));
+    const h = Math.max(512, Math.round(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+  window.addEventListener('resize', resizeCanvasHiDPI);
+  resizeCanvasHiDPI();
+
+  // =========================================================================
+  // Organism Genomes (Validated in Experiments 1b, 3b, and 4)
+  // =========================================================================
+  const ORBIUM_20 = [
+    [0,0,0,0,0,0,0.1,0.14,0.1,0,0,0.03,0.03,0,0,0.3,0,0,0,0],
+    [0,0,0,0,0,0.08,0.24,0.3,0.3,0.18,0.14,0.15,0.16,0.15,0.09,0.2,0,0,0,0],
+    [0,0,0,0,0,0.15,0.34,0.44,0.46,0.38,0.18,0.14,0.11,0.13,0.19,0.18,0.45,0,0,0],
+    [0,0,0,0,0.06,0.13,0.39,0.5,0.5,0.37,0.06,0,0,0,0.02,0.16,0.68,0,0,0],
+    [0,0,0,0.11,0.17,0.17,0.33,0.4,0.38,0.28,0.14,0,0,0,0,0,0.18,0.42,0,0],
+    [0,0,0.09,0.18,0.13,0.06,0.08,0.26,0.32,0.32,0.27,0,0,0,0,0,0,0.82,0,0],
+    [0.27,0,0.16,0.12,0,0,0,0.25,0.38,0.44,0.45,0.34,0,0,0,0,0,0.22,0.17,0],
+    [0,0.07,0.2,0.02,0,0,0,0.31,0.48,0.57,0.6,0.57,0,0,0,0,0,0,0.49,0],
+    [0,0.59,0.19,0,0,0,0,0.2,0.57,0.69,0.76,0.76,0.49,0,0,0,0,0,0.36,0],
+    [0,0.58,0.19,0,0,0,0,0,0.67,0.83,0.9,0.92,0.87,0.12,0,0,0,0,0.22,0.07],
+    [0,0,0.46,0,0,0,0,0,0.7,0.93,1.0,1.0,1.0,0.61,0,0,0,0,0.18,0.11],
+    [0,0,0.82,0,0,0,0,0,0.47,1.0,1.0,0.98,1.0,0.88,0,0,0,0,0.19,0.1],
+    [0,0,0.46,0,0,0,0,0,0.25,1.0,1.0,0.84,0.92,0.97,0.54,0.14,0.04,0.1,0.21,0.05],
+    [0,0,0,0.4,0,0,0,0,0.09,0.8,1.0,0.82,0.8,0.85,0.63,0.31,0.18,0.19,0.2,0.01],
+    [0,0,0,0.36,0.1,0,0,0,0.05,0.54,0.86,0.79,0.74,0.72,0.6,0.39,0.28,0.24,0.13,0],
+    [0,0,0,0.01,0.3,0.07,0,0,0.08,0.36,0.64,0.7,0.64,0.6,0.51,0.39,0.29,0.19,0.04,0],
+    [0,0,0,0,0.1,0.24,0.14,0.1,0.15,0.29,0.45,0.53,0.52,0.46,0.4,0.31,0.21,0.08,0,0],
+    [0,0,0,0,0,0.08,0.21,0.21,0.22,0.29,0.36,0.42,0.42,0.36,0.28,0.18,0.09,0,0,0],
+    [0,0,0,0,0,0,0.03,0.13,0.19,0.22,0.24,0.24,0.23,0.18,0.13,0.05,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0.02,0.06,0.08,0.09,0.07,0.05,0.01,0,0,0,0,0]
+  ];
+
+  const makeK_Medusa = (o) => [
+    {src:o+0, dst:o+0, R_rel:0.7699, r0:0.3704, w0:0.1350, mu:0.4311, sigma:0.1629, h:0.6122},
+    {src:o+0, dst:o+1, R_rel:0.8584, r0:0.6224, w0:0.2320, mu:0.2715, sigma:0.1159, h:1.2694},
+    {src:o+1, dst:o+0, R_rel:0.9411, r0:0.2780, w0:0.2791, mu:0.1131, sigma:0.1726, h:0.9802},
+    {src:o+1, dst:o+1, R_rel:0.7006, r0:0.3873, w0:0.2282, mu:0.4224, sigma:0.1145, h:1.0802},
+  ];
+  const makeK_Manta = (o) => [
+    {src:o+0, dst:o+0, R_rel:0.6582, r0:0.3293, w0:0.1791, mu:0.3430, sigma:0.0787, h:1.2369},
+    {src:o+0, dst:o+1, R_rel:0.9477, r0:0.2888, w0:0.2015, mu:0.1242, sigma:0.1323, h:1.0688},
+    {src:o+1, dst:o+0, R_rel:0.9311, r0:0.5322, w0:0.1286, mu:0.2508, sigma:0.0763, h:1.4069},
+    {src:o+1, dst:o+1, R_rel:0.7409, r0:0.3060, w0:0.2707, mu:0.4100, sigma:0.1135, h:1.1719},
+  ];
+  const makeK_Comet = (o) => [
+    {src:o+0, dst:o+0, R_rel:0.7665, r0:0.4379, w0:0.2131, mu:0.3204, sigma:0.0640, h:1.4508},
+    {src:o+0, dst:o+1, R_rel:0.8518, r0:0.2206, w0:0.2107, mu:0.1101, sigma:0.0767, h:1.4904},
+    {src:o+1, dst:o+0, R_rel:0.8012, r0:0.3107, w0:0.2677, mu:0.3839, sigma:0.1854, h:0.9971},
+    {src:o+1, dst:o+1, R_rel:0.6719, r0:0.4589, w0:0.2521, mu:0.3787, sigma:0.0844, h:1.1304},
+  ];
+  const makeK_Trophic = (prey0, pred0, chaseH, fleeH) => [
+    // Outer sensory ring (r0=0.85 -> senses prey/predator up to 20 px away BEFORE contact!)
+    {src:prey0, dst:pred0+0, R_rel:1.0, r0:0.85, w0:0.28, mu:0.12, sigma:0.16, h:chaseH},
+    {src:prey0, dst:pred0+1, R_rel:1.0, r0:0.85, w0:0.28, mu:0.12, sigma:0.16, h:chaseH},
+    {src:pred0, dst:prey0+0, R_rel:1.0, r0:0.85, w0:0.28, mu:0.12, sigma:0.16, h:fleeH},
+    {src:pred0, dst:prey0+1, R_rel:1.0, r0:0.85, w0:0.28, mu:0.12, sigma:0.16, h:fleeH},
+  ];
+  const makeK_GlassOrbium = (o) => [
+    {src:o+0, dst:o+0, R_rel:0.6487, r0:0.3641, w0:0.1143, r1:0.7272, w1:0.1459, b1:0.6598, mu:0.3719, sigma:0.1208, h:1.4832},
+    {src:o+0, dst:o+1, R_rel:0.9056, r0:0.2832, w0:0.2728, r1:0.8941, w1:0.1433, b1:0.0138, mu:0.1487, sigma:0.0963, h:1.6668},
+    {src:o+1, dst:o+0, R_rel:0.6107, r0:0.4485, w0:0.1254, r1:0.7176, w1:0.0700, b1:0.5263, mu:0.3633, sigma:0.1572, h:1.6881},
+    {src:o+1, dst:o+1, R_rel:0.6271, r0:0.6268, w0:0.1760, r1:0.7573, w1:0.0964, b1:0.0155, mu:0.3702, sigma:0.1664, h:1.6347},
+  ];
+  const makeK_GlassPlanarian = (o) => [
+    {src:o+0, dst:o+0, R_rel:0.7878, r0:0.3167, w0:0.1391, r1:0.6512, w1:0.0700, b1:0.2988, mu:0.4800, sigma:0.1453, h:0.5257},
+    {src:o+0, dst:o+1, R_rel:0.8843, r0:0.5047, w0:0.2271, r1:0.4086, w1:0.0929, b1:0.0000, mu:0.3011, sigma:0.1283, h:1.6260},
+    {src:o+1, dst:o+0, R_rel:0.9920, r0:0.2462, w0:0.2778, r1:0.6523, w1:0.1441, b1:0.2564, mu:0.1129, sigma:0.1094, h:0.8076},
+    {src:o+1, dst:o+1, R_rel:0.7177, r0:0.3430, w0:0.1575, r1:0.8007, w1:0.1419, b1:0.4701, mu:0.3243, sigma:0.0699, h:1.0835},
+  ];
+  const K_C3_MOT = [
+    {src:0, dst:0, R_rel:0.9618, r0:0.1795, w0:0.2579, mu:0.3343, sigma:0.1088, h: 1.3549},
+    {src:0, dst:1, R_rel:0.7501, r0:0.3601, w0:0.2668, mu:0.1230, sigma:0.1598, h: 1.1728},
+    {src:0, dst:2, R_rel:0.9140, r0:0.2799, w0:0.1830, mu:0.0982, sigma:0.1672, h:-1.3931},
+    {src:1, dst:0, R_rel:0.6459, r0:0.1646, w0:0.2100, mu:0.3923, sigma:0.1820, h:-1.0269},
+    {src:1, dst:1, R_rel:0.7829, r0:0.3417, w0:0.1900, mu:0.3908, sigma:0.0943, h: 1.2766},
+    {src:1, dst:2, R_rel:0.8175, r0:0.5233, w0:0.2691, mu:0.2690, sigma:0.0701, h: 1.2319},
+    {src:2, dst:0, R_rel:0.8735, r0:0.3016, w0:0.1473, mu:0.2658, sigma:0.1430, h: 1.7169},
+    {src:2, dst:1, R_rel:0.8693, r0:0.3035, w0:0.1792, mu:0.1437, sigma:0.1765, h:-1.7755},
+    {src:2, dst:2, R_rel:0.7962, r0:0.4994, w0:0.2547, mu:0.2318, sigma:0.1043, h: 1.5554},
+  ];
+
+  // All Flow-Lenia worlds run on Silky Smooth R=20 physics (dt=0.12, sReint=1.15, maxDisp=1.30):
+  //   maxDisp(1.30) + sReint(1.15) + 0.5 = 2.95 < 3.0 -> 100% exact mass conservation inside 7x7 GPU gather window!
+  const S20 = 20.0 / 13.0;
+  const PRESETS = {
+    evo_speciation: {
+      mode: 'flow', evoMode: 1, C: 2, nSpecies: 1, nFoods: 2, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50, thetaA: 1.8352 * 0.90, diet:[0.5, 0.5], gain:0.095, decay:0.024 },
+      sp1: { flowScale: 1.0, repScale: 1.0, thetaA: 2.0, diet:[0.0, 0.0], gain:0.0, decay:0.02, predEat:0.0, predEff:0.0 },
+      kernels: makeK_Medusa(0),
+      seedS0: 9, seedS1: 0, warmup: 120,
+      eco: { enabled: true, regen: 0.0055, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, nicheAlpha: 1.7, mutSigma: 0.10, mutRad: 14.0, alloRep: 65 }
+    },
+    evo_morph: {
+      mode: 'flow', evoMode: 2, C: 2, nSpecies: 1, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50, thetaA: 1.8352 * 0.90, diet:[1.0, 0.0], gain:0.086, decay:0.024 },
+      sp1: { flowScale: 1.0, repScale: 1.0, thetaA: 2.0, diet:[0.0, 0.0], gain:0.0, decay:0.02, predEat:0.0, predEff:0.0 },
+      kernels: makeK_Medusa(0),
+      seedS0: 9, seedS1: 0, warmup: 120,
+      initGene: [0.61, 0.48, 0.48, 0.35], // exact Medusa ancestor in 4D morph space (h01, h10, theta, rep)
+      eco: { enabled: true, regen: 0.0055, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, mutSigma: 0.085, mutRad: 14.0, alloRep: 65 }
+    },
+    evo_pred: {
+      mode: 'flow', evoMode: 3, C: 2, nSpecies: 1, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50, thetaA: 1.8352 * 0.90, diet:[1.0, 0.0], gain:0.052, decay:0.014 },
+      sp1: { flowScale: 1.0, repScale: 1.0, thetaA: 2.0, diet:[0.0, 0.0], gain:0.0, decay:0.014, predEat:1.25, predEff:0.70 },
+      kernels: makeK_Medusa(0),
+      seedS0: 8, seedS1: 0, warmup: 120,
+      initGene: [0.00, 0.50, 0.50, 0.00], // 100% clonal blind herbivores (g_pred=0, sH=0, sC=0, neut=0)!
+      eco: { enabled: true, regen: 0.0068, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, nicheAlpha: 2.2, mutSigma: 0.090, mutRad: 14.0, alloRep: 45 }
+    },
+    pred_prey: {
+      mode: 'flow', C: 4, nSpecies: 2, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50,  thetaA: 1.8352 * 0.90, diet:[1.0, 0.0], gain:0.092, decay:0.022 },
+      sp1: { flowScale: 20.5956 * S20, repScale: 11.7793 * S20 * 0.55, thetaA: 1.9112 * 0.90, diet:[0.0, 0.0], gain:0.000, decay:0.0060, predEat:0.16, predEff:0.70 },
+      kernels: [...makeK_Medusa(0), ...makeK_Manta(2), ...makeK_Trophic(0, 2, 0.72, -0.88)],
+      seedS0: 9, seedS1: 4, warmup: 120,
+      eco: { enabled: true, regen: 0.0080, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, alloRep: 45 }
+    },
+    niche_manta: {
+      mode: 'flow', C: 4, nSpecies: 2, nFoods: 2, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50,  thetaA: 1.8352 * 0.90, diet:[0.85, 0.15], gain:0.082, decay:0.024 },
+      sp1: { flowScale: 20.5956 * S20, repScale: 11.7793 * S20 * 0.50, thetaA: 1.9112 * 0.90, diet:[0.15, 0.85], gain:0.082, decay:0.024, predEat:0.0, predEff:0.0 },
+      kernels: [...makeK_Medusa(0), ...makeK_Manta(2)],
+      seedS0: 6, seedS1: 5, warmup: 120,
+      eco: { enabled: true, regen: 0.0055, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, alloRep: 55 }
+    },
+    niche_comet: {
+      mode: 'flow', C: 4, nSpecies: 2, nFoods: 2, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50, thetaA: 1.8352 * 0.90, diet:[0.85, 0.15], gain:0.082, decay:0.024 },
+      sp1: { flowScale: 10.3752 * S20, repScale: 4.9292 * S20 * 0.50, thetaA: 2.1547 * 0.90, diet:[0.15, 0.85], gain:0.088, decay:0.024, predEat:0.0, predEff:0.0 },
+      kernels: [...makeK_Medusa(0), ...makeK_Comet(2)],
+      seedS0: 6, seedS1: 5, warmup: 120,
+      eco: { enabled: true, regen: 0.0055, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, alloRep: 55 }
+    },
+    ctrl_exclusion: {
+      mode: 'flow', C: 4, nSpecies: 2, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50,  thetaA: 1.8352 * 0.90, diet:[1.0, 0.0], gain:0.082, decay:0.024 },
+      sp1: { flowScale: 20.5956 * S20, repScale: 11.7793 * S20 * 0.50, thetaA: 1.9112 * 0.90, diet:[1.0, 0.0], gain:0.082, decay:0.024, predEat:0.0, predEff:0.0 },
+      kernels: [...makeK_Medusa(0), ...makeK_Manta(2)],
+      seedS0: 6, seedS1: 5, warmup: 120,
+      eco: { enabled: true, regen: 0.0055, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, alloRep: 55 }
+    },
+    grazing_c3: {
+      mode: 'flow', C: 3, nSpecies: 1, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
+      sp0: { flowScale: 23.6242 * S20, repScale: 11.9967 * S20 * 0.48, thetaA: 2.2773 * 0.90, diet:[1.0, 0.0], gain:0.098, decay:0.025 },
+      sp1: { flowScale: 1.0, repScale: 1.0, thetaA: 2.0, diet:[0.0, 0.0], gain:0.0, decay:0.02, predEat:0.0, predEff:0.0 },
+      kernels: K_C3_MOT,
+      seedS0: 7, seedS1: 0, warmup: 120,
+      eco: { enabled: true, regen: 0.006, diff: 0.025, uptake: 0.16, allee: 0.22, homeo: 1.20, circR: 13.8, alloRep: 65 }
+    },
+    glass_orbium: {
+      mode: 'flow', C: 4, nSpecies: 2, nFoods: 2, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30, preferSpectral: true,
+      sp0: { flowScale: 11.6212, repScale: 4.2728, thetaA: 1.4154, diet:[0.85, 0.15], gain:0.072, decay:0.020 },
+      sp1: { flowScale: 25.8201, repScale: 7.4958, thetaA: 1.3392, diet:[0.15, 0.85], gain:0.076, decay:0.020, predEat:0.0, predEff:0.0 },
+      kernels: [...makeK_GlassOrbium(0), ...makeK_GlassPlanarian(2)],
+      seedS0: 5, seedS1: 4, warmup: 180,
+      eco: { enabled: true, regen: 0.0055, diff: 0.025, uptake: 0.14, allee: 0.20, homeo: 1.50, circR: 13.8, alloRep: 45 }
+    },
+    orbium_crash: {
+      mode: 'classical', C: 1, nSpecies: 1, nFoods: 1, R: 13.0, dt: 0.10,
+      sp0: { flowScale: 0, repScale: 0, thetaA: 1, diet:[1,0], gain:0, decay:0 },
+      sp1: { flowScale: 0, repScale: 0, thetaA: 1, diet:[0,0], gain:0, decay:0, predEat:0, predEff:0 },
+      kernels: [], seedS0: 24, seedS1: 0, warmup: 0,
+      eco: { enabled: false, regen: 0.005, diff: 0.015, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 9.0 }
+    }
+  };
+
+  // =========================================================================
+  // WebGL2 Shaders (4-Channel Multi-Species + Separable Blur + Bicubic Render!)
+  // =========================================================================
+  const VS_QUAD = `#version 300 es
+  in vec2 aPos;
+  out vec2 vUv;
+  void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+  // Pass 0a: Fast 2x2 Box Downsample of Matter (eliminates all stride-2 checkerboard aliasing at 256 & 512!)
+  const FS_DOWN2 = `#version 300 es
+  precision highp float;
+  uniform sampler2D uSrcTex;
+  uniform float uInvSrcN;
+  in vec2 vUv;
+  out vec4 outVal;
+  void main() {
+    vec2 h = vec2(0.5 * uInvSrcN);
+    outVal = 0.25 * (
+      texture(uSrcTex, vUv + vec2(-h.x, -h.y)) +
+      texture(uSrcTex, vUv + vec2( h.x, -h.y)) +
+      texture(uSrcTex, vUv + vec2(-h.x,  h.y)) +
+      texture(uSrcTex, vUv + vec2( h.x,  h.y))
+    );
+  }`;
+
+  // Pass 0b: Fast 2x2 Box Downsample of Matter + Food (MRT for stride-1 homeostasis/food blur!)
+  const FS_DOWN_MF = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform sampler2D uFood;
+  uniform float uInvSrcN;
+  in vec2 vUv;
+  layout(location = 0) out vec4 outM;
+  layout(location = 1) out vec4 outF;
+  void main() {
+    vec2 h = vec2(0.5 * uInvSrcN);
+    outM = 0.25 * (
+      texture(uMatter, vUv + vec2(-h.x, -h.y)) +
+      texture(uMatter, vUv + vec2( h.x, -h.y)) +
+      texture(uMatter, vUv + vec2(-h.x,  h.y)) +
+      texture(uMatter, vUv + vec2( h.x,  h.y))
+    );
+    outF = 0.25 * (
+      texture(uFood, vUv + vec2(-h.x, -h.y)) +
+      texture(uFood, vUv + vec2( h.x, -h.y)) +
+      texture(uFood, vUv + vec2(-h.x,  h.y)) +
+      texture(uFood, vUv + vec2( h.x,  h.y))
+    );
+  }`;
+
+  // Pass 1: Affinity U = (U0, U1, U2, U3) up to 12 kernels (compiled for fast R<=13, stride-2 R=20, or half-res R=10!)
+  function makeAffinityFS(maxR, stride) {
+    return `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform sampler2D uGene;
+  uniform float uN;
+  uniform int uKCount;
+  uniform int uEvoMode;
+  uniform float uR;
+  uniform int uSrc[12];
+  uniform int uDst[12];
+  uniform float uRrel[12];
+  uniform float uRingR[12];
+  uniform float uInvRingW[12];
+  uniform float uRingR2[12];
+  uniform float uInvRingW2[12];
+  uniform float uRingB2[12];
+  uniform float uInvZ[12];
+  uniform float uMu[12];
+  uniform float uInv2Sig2[12];
+  uniform float uH[12];
+  in vec2 vUv;
+  out vec4 outU;
+
+  void main() {
+    vec2 px = vec2(1.0 / uN);
+    float acc[12];
+    for (int k = 0; k < 12; k++) acc[k] = 0.0;
+
+    float R2 = uR * uR;
+    for (int dy = ${-maxR}; dy <= ${maxR}; dy += ${stride}) {
+      float fdy = float(dy);
+      float dy2 = fdy * fdy;
+      for (int dx = ${-maxR}; dx <= ${maxR}; dx += ${stride}) {
+        float fdx = float(dx);
+        float d2 = fdx * fdx + dy2;
+        if (d2 >= R2) continue;
+        vec4 st = texture(uMatter, vUv + vec2(fdx, fdy) * px);
+        if (st.r + st.g + st.b + st.a < 1e-6) continue;
+        float dist = sqrt(d2);
+        float ch[4];
+        ch[0] = st.r; ch[1] = st.g; ch[2] = st.b; ch[3] = st.a;
+        for (int k = 0; k < 12; k++) {
+          if (k >= uKCount) break;
+          float cv = ch[uSrc[k]];
+          float Rk = uRrel[k] * uR;
+          if (cv > 1e-6 && dist < Rk) {
+            float rn = dist / Rk;
+            float d0 = (rn - uRingR[k]) * uInvRingW[k];
+            float kv = exp(-0.5 * d0 * d0);
+            if (uRingB2[k] > 0.001) {
+              float d1 = (rn - uRingR2[k]) * uInvRingW2[k];
+              kv += uRingB2[k] * exp(-0.5 * d1 * d1);
+            }
+            acc[k] += cv * kv * uInvZ[k];
+          }
+        }
+      }
+    }
+
+    vec2 gRG = vec2(0.5);
+    if (uEvoMode == 2) {
+      vec2 hp = vec2(0.25 / uN);
+      gRG = 0.25 * (
+        texture(uGene, vUv + vec2(-hp.x, -hp.y)).rg +
+        texture(uGene, vUv + vec2( hp.x, -hp.y)).rg +
+        texture(uGene, vUv + vec2(-hp.x,  hp.y)).rg +
+        texture(uGene, vUv + vec2( hp.x,  hp.y)).rg
+      );
+    }
+    float U[4];
+    U[0] = 0.0; U[1] = 0.0; U[2] = 0.0; U[3] = 0.0;
+    for (int k = 0; k < 12; k++) {
+      if (k >= uKCount) break;
+      float d = acc[k] - uMu[k];
+      float g = 2.0 * exp(-(d * d) * uInv2Sig2[k]) - 1.0;
+      float hEff = uH[k];
+      if (uEvoMode == 2) {
+        if (k == 1) hEff = 0.60 + 1.10 * gRG.x; // free h01 (core -> cap pull)
+        if (k == 2) hEff = 0.45 + 1.10 * gRG.y; // free h10 (cap -> core pull; allows polarity flip!)
+      }
+      U[uDst[k]] += hEff * g;
+    }
+    outU = vec4(U[0], U[1], U[2], U[3]);
+  }`;
+  }
+
+  // Pass 1b/1c: Tag-Free Super-Gaussian Membrane Cushion (clone-blind! zero rarity bias!) + Trophic H/C fields
+  const FS_ALLO_DOWN = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform sampler2D uGene;
+  uniform int uC;
+  uniform int uNSpecies;
+  uniform int uEvoMode;
+  uniform float uInvSrcN;
+  in vec2 vUv;
+  out vec4 outMom;
+  void main() {
+    vec2 h = vec2(0.5 * uInvSrcN);
+    vec4 sum = vec4(0.0);
+    for (int oy = -1; oy <= 1; oy += 2) {
+      for (int ox = -1; ox <= 1; ox += 2) {
+        vec2 uv = vUv + vec2(float(ox) * h.x, float(oy) * h.y);
+        vec4 st = texture(uMatter, uv);
+        float m0 = (uNSpecies > 1) ? (st.r + st.g) : (st.r + (uC > 1 ? st.g : 0.0) + (uC > 2 ? st.b : 0.0));
+        float m1 = (uNSpecies > 1) ? (st.b + st.a) : 0.0;
+        float mH = 0.0, mC = 0.0;
+        if (uEvoMode == 3 && m0 > 1e-6) {
+          float pv = texture(uGene, uv).r;
+          mH = m0 * (1.0 - pv);
+          mC = m0 * pv;
+        }
+        sum += vec4(m0, m1, mH, mC);
+      }
+    }
+    outMom = 0.25 * sum;
+  }`;
+
+  // Separable Super-Gaussian plateau kernel w(i) = exp(-(|i|/r0)^2.5): flat inside body, strictly repulsive outside!
+  const FS_ALLO_BLUR = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMom;
+  uniform vec2 uDir;
+  uniform float uSigma;
+  in vec2 vUv;
+  out vec4 outMom;
+  void main() {
+    vec4 sum = vec4(0.0);
+    float wSum = 0.0;
+    float invR = 1.0 / uSigma;
+    for (int i = -16; i <= 16; i++) {
+      float fi = float(i);
+      float u = abs(fi) * invR;
+      float w = exp(-u * u * sqrt(u));
+      sum += texture(uMom, vUv + uDir * fi) * w;
+      wSum += w;
+    }
+    outMom = sum / wSum;
+  }`;
+
+  // Pass 2: Smooth gradients of U, 5x5 Gaussian-deriv steric M, & Tag-Free Membrane Bounce -> Flow0, Flow1
+  const FS_FLOW = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAff;
+  uniform sampler2D uMatter;
+  uniform sampler2D uGene;
+  uniform sampler2D uAllo;
+  uniform float uN;
+  uniform float uAffStep;
+  uniform float uAlloStep;
+  uniform int uC;
+  uniform int uNSpecies;
+  uniform int uEvoMode;
+  uniform float uAlloRep;
+  uniform float uDt;
+  uniform float uMaxDisp;
+  uniform vec3 uSp0Flow; // (flowScale, repScale, thetaA)
+  uniform vec3 uSp1Flow;
+  in vec2 vUv;
+  layout(location = 0) out vec4 outF0;
+  layout(location = 1) out vec4 outF1;
+
+  float totalM(vec4 m) {
+    return m.r + (uC > 1 ? m.g : 0.0) + (uC > 2 ? m.b : 0.0) + (uC > 3 ? m.a : 0.0);
+  }
+  vec2 clampD(vec2 v) {
+    float l = length(v);
+    return l > uMaxDisp ? v * (uMaxDisp / l) : v;
+  }
+
+  void main() {
+    vec2 px = vec2(1.0 / uN);
+    vec2 apx = vec2(uAffStep);
+    float invAffDiv = 0.125 / (uAffStep * uN);
+    vec4 uTL = texture(uAff, vUv + vec2(-1.0,-1.0)*apx), uTC = texture(uAff, vUv + vec2(0.0,-1.0)*apx), uTR = texture(uAff, vUv + vec2(1.0,-1.0)*apx);
+    vec4 uML = texture(uAff, vUv + vec2(-1.0, 0.0)*apx),                                                uMR = texture(uAff, vUv + vec2(1.0, 0.0)*apx);
+    vec4 uBL = texture(uAff, vUv + vec2(-1.0, 1.0)*apx), uBC = texture(uAff, vUv + vec2(0.0, 1.0)*apx), uBR = texture(uAff, vUv + vec2(1.0, 1.0)*apx);
+    vec4 gxU = ((uTR + 2.0*uMR + uBR) - (uTL + 2.0*uML + uBL)) * invAffDiv;
+    vec4 gyU = ((uBL + 2.0*uBC + uBR) - (uTL + 2.0*uTC + uTR)) * invAffDiv;
+
+    // 5x5 Gaussian-derivative steric gradient (sigma=1.6 px): exact 0 response at 2-px Nyquist checkerboard!
+    const float w1[5] = float[5](0.4578334, 0.8225775, 1.0, 0.8225775, 0.4578334);
+    float mSum = 0.0;
+    vec2 gSum = vec2(0.0);
+    for (int dy = -2; dy <= 2; dy++) {
+      float wy = w1[dy + 2];
+      float fdy = float(dy);
+      for (int dx = -2; dx <= 2; dx++) {
+        float w = wy * w1[dx + 2];
+        float m = totalM(texture(uMatter, vUv + vec2(float(dx), fdy) * px));
+        mSum += w * m;
+        gSum += vec2(float(dx), fdy) * (w * m);
+      }
+    }
+    float mMC = totalM(texture(uMatter, vUv));
+    float mSmooth = mSum * 0.0788678;  // 1 / (3.5608218^2)
+    vec2 gM = gSum * 0.0529094;        // 1 / (5.307822 * 3.5608218)
+
+    float th0 = uSp0Flow.z;
+    float rep0 = uSp0Flow.y;
+    vec4 gLoc = (uEvoMode > 0) ? texture(uGene, vUv) : vec4(0.5);
+    if (uEvoMode == 2) {
+      th0  = 1.15 + 1.20 * gLoc.b; // free steric body inflation gene (smooth Reef range)
+      rep0 = 4.00 + 6.00 * gLoc.a; // free steric spread gene [4.0, 10.0]
+    }
+
+    vec2 fBounce0 = vec2(0.0);
+    vec2 fBounce1 = vec2(0.0);
+    vec2 fSense0  = vec2(0.0);
+    if ((uAlloRep > 0.5 || uEvoMode == 3) && mMC > 1e-6) {
+      vec2 bpx = vec2(uAlloStep);
+      float invAlloDiv = 0.125 / (uAlloStep * uN);
+      vec4 bTL = texture(uAllo, vUv + vec2(-1.0,-1.0)*bpx), bTC = texture(uAllo, vUv + vec2(0.0,-1.0)*bpx), bTR = texture(uAllo, vUv + vec2(1.0,-1.0)*bpx);
+      vec4 bML = texture(uAllo, vUv + vec2(-1.0, 0.0)*bpx),                                                  bMR = texture(uAllo, vUv + vec2(1.0, 0.0)*bpx);
+      vec4 bBL = texture(uAllo, vUv + vec2(-1.0, 1.0)*bpx), bBC = texture(uAllo, vUv + vec2(0.0, 1.0)*bpx), bBR = texture(uAllo, vUv + vec2(1.0, 1.0)*bpx);
+      vec4 gxB = ((bTR + 2.0*bMR + bBR) - (bTL + 2.0*bML + bBL)) * invAlloDiv;
+      vec4 gyB = ((bBL + 2.0*bBC + bBR) - (bTL + 2.0*bTC + bTR)) * invAlloDiv;
+
+      if (uEvoMode == 3) {
+        // Emergent Predation: carnivores bounce off fellow carnivores (B.a) while diving into herbivores (B.b)!
+        float pv = gLoc.r;
+        vec2 gH = vec2(gxB.b, gyB.b);
+        vec2 gC = vec2(gxB.a, gyB.a);
+        if (uAlloRep > 0.5) {
+          fBounce0 = -(uAlloRep * 2.2) * ((1.0 - pv) * gH + gC);
+        }
+        // Cross-guild emergent pursuit & flight taxis (ZERO self-force: carnivores sense H, herbivores sense C!)
+        float sH = 2.0 * gLoc.g - 1.0;
+        float sC = 2.0 * gLoc.b - 1.0;
+        fSense0 = 5.0 * (pv * sH * gH + (1.0 - pv) * sC * gC);
+        float sl = length(fSense0);
+        if (sl > 10.0) fSense0 *= (10.0 / sl);
+      } else if (uAlloRep > 0.5) {
+        // Tag-Free Super-Gaussian Membrane Cushion: within-species bounce (clones bounce off clones identically!)
+        // In pred_prey, S0 bounces off S0 and S1 bounces off S1, while S1 still engulfs S0 freely!
+        fBounce0 = -(uAlloRep * 2.2) * vec2(gxB.r, gyB.r);
+        if (uNSpecies > 1) fBounce1 = -(uAlloRep * 2.2) * vec2(gxB.g, gyB.g);
+      }
+      float l0 = length(fBounce0); if (l0 > 22.0) fBounce0 *= (22.0 / l0);
+      float l1 = length(fBounce1); if (l1 > 22.0) fBounce1 *= (22.0 / l1);
+    }
+
+    float r0 = mSmooth / th0;
+    float a0 = clamp(r0 * r0, 0.0, 1.0);
+    vec2 d0 = clampD(uDt * ((1.0 - a0) * (uSp0Flow.x * vec2(gxU.r, gyU.r) + fSense0) - a0 * rep0 * gM + fBounce0));
+    vec2 d1 = clampD(uDt * ((1.0 - a0) * (uSp0Flow.x * vec2(gxU.g, gyU.g) + fSense0) - a0 * rep0 * gM + fBounce0));
+
+    vec3 spB = (uNSpecies > 1) ? uSp1Flow : uSp0Flow;
+    vec2 fB2 = (uNSpecies > 1) ? fBounce1 : fBounce0;
+    float r1 = mSmooth / spB.z;
+    float a1 = clamp(r1 * r1, 0.0, 1.0);
+    vec2 d2 = clampD(uDt * ((1.0 - a1) * spB.x * vec2(gxU.b, gyU.b) - a1 * spB.y * gM + fB2));
+    vec2 d3 = clampD(uDt * ((1.0 - a1) * spB.x * vec2(gxU.a, gyU.a) - a1 * spB.y * gM + fB2));
+
+    outF0 = vec4(d0, d1);
+    outF1 = vec4(d2, d3);
+  }`;
+
+  // Pass 3: Exact Mass-Conserving Gather Reintegration Tracking + Plantec (2023) Unbiased Stochastic Genome Transport (MRT)
+  const FS_ADVECT = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform sampler2D uFlow0;
+  uniform sampler2D uFlow1;
+  uniform sampler2D uGene;
+  uniform float uN;
+  uniform int uC;
+  uniform int uEvoMode;
+  uniform int uStep;
+  uniform float uS;
+  in vec2 vUv;
+  layout(location = 0) out vec4 outMatter;
+  layout(location = 1) out vec4 outGene;
+
+  float boxW(float delta, float s) {
+    float ov = min(delta + s, 0.5) - max(delta - s, -0.5);
+    return max(0.0, ov) / (2.0 * s);
+  }
+
+  uint hashU32(uint x) {
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+  }
+
+  void main() {
+    vec2 px = vec2(1.0 / uN);
+    vec4 acc = vec4(0.0);
+    float mTot = 0.0;
+    vec4 chosenG = texture(uGene, vUv);
+    uint rng = hashU32(uint(gl_FragCoord.x) + uint(gl_FragCoord.y) * 4099u + uint(uStep) * 16777619u);
+
+    for (int oy = -3; oy <= 3; oy++) {
+      for (int ox = -3; ox <= 3; ox++) {
+        vec2 off = vec2(float(ox), float(oy));
+        vec2 suv = vUv + off * px;
+        vec4 st = texture(uMatter, suv);
+        if (st.r + st.g + st.b + st.a < 1e-7) continue;
+        vec4 f0 = texture(uFlow0, suv);
+        vec4 f1 = texture(uFlow1, suv);
+        float dmTot = 0.0;
+        if (st.r > 1e-7) { vec2 p = off + f0.xy; float dm = st.r * boxW(p.x, uS) * boxW(p.y, uS); acc.r += dm; dmTot += dm; }
+        if (uC > 1 && st.g > 1e-7) { vec2 p = off + f0.zw; float dm = st.g * boxW(p.x, uS) * boxW(p.y, uS); acc.g += dm; dmTot += dm; }
+        if (uC > 2 && st.b > 1e-7) { vec2 p = off + f1.xy; acc.b += st.b * boxW(p.x, uS) * boxW(p.y, uS); }
+        if (uC > 3 && st.a > 1e-7) { vec2 p = off + f1.zw; acc.a += st.a * boxW(p.x, uS) * boxW(p.y, uS); }
+        if (uEvoMode > 0 && dmTot > 1e-8) {
+          mTot += dmTot;
+          rng = hashU32(rng + 0x9e3779b9u);
+          float u = float(rng >> 8u) * (1.0 / 16777216.0);
+          if (u * mTot < dmTot) {
+            chosenG = texture(uGene, suv);
+          }
+        }
+      }
+    }
+    outMatter = acc;
+    outGene = chosenG;
+  }`;
+
+  // Pass 4a/4b: Ultra-Fast Stride-1 Separable 1D Gaussian Blur on 2x2-downsampled Matter & Food (zero aliasing!)
+  const FS_BLUR = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform sampler2D uFood;
+  uniform vec2 uDir; // (1/NH, 0) or (0, 1/NH)
+  uniform float uCircR;
+  in vec2 vUv;
+  layout(location = 0) out vec4 outMBar;
+  layout(location = 1) out vec4 outFBar;
+
+  void main() {
+    vec4 mSum = vec4(0.0), fSum = vec4(0.0);
+    float wSum = 0.0;
+    float inv2s2 = 1.0 / (2.0 * uCircR * uCircR);
+    for (int i = -16; i <= 16; i++) {
+      float fi = float(i);
+      float w = exp(-(fi * fi) * inv2s2);
+      vec2 uv = vUv + uDir * fi;
+      mSum += texture(uMatter, uv) * w;
+      fSum += texture(uFood, uv) * w;
+      wSum += w;
+    }
+    outMBar = max(mSum / wSum, vec4(0.0));
+    outFBar = clamp(fSum / wSum, vec4(0.0), vec4(1.0));
+  }`;
+
+  // Pass 5: Multi-Species Grazing + Homeostasis + Conservative Predation + Live Evolution (MRT: Matter, Food, Gene)
+  const FS_ECO = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform sampler2D uFood;
+  uniform sampler2D uMBar;
+  uniform sampler2D uFBar;
+  uniform sampler2D uGene;
+  uniform float uN;
+  uniform int uC;
+  uniform int uNSpecies;
+  uniform int uNFoods;
+  uniform int uEvoMode;
+  uniform float uDt;
+  uniform float uRegen;
+  uniform float uDiff;
+  uniform float uUptake;
+  uniform float uAllee;
+  uniform float uHomeo;
+  uniform float uNicheAlpha;
+  uniform float uWisp;
+  uniform vec4 uMutPos;  // (cx_px, cy_px, rad_px, active)
+  uniform vec4 uMutDelta;// (dg0, dg1, dg2, dg3)
+  uniform vec4 uSp0Eco;  // (diet0, diet1, gain, decay)
+  uniform vec4 uSp1Eco;  // (diet0, diet1, gain, decay)
+  uniform vec3 uPred;    // (predEat, predEff, 0)
+  in vec2 vUv;
+  layout(location = 0) out vec4 outMatter;
+  layout(location = 1) out vec4 outFood;
+  layout(location = 2) out vec4 outGene;
+
+  float reflect01(float v) {
+    if (v < 0.0) v = -v;
+    if (v > 1.0) v = 2.0 - v;
+    return clamp(v, 0.0, 1.0);
+  }
+
+  void main() {
+    vec2 px = vec2(1.0 / uN);
+    vec4 A = texture(uMatter, vUv);
+    vec4 F = texture(uFood, vUv);
+    vec4 aBar = texture(uMBar, vUv);
+    vec4 fEff = texture(uFBar, vUv);
+    vec4 gene = texture(uGene, vUv);
+    float m0sq = uAllee * uAllee;
+
+    vec4 Anext = vec4(0.0);
+    float ms0 = 0.0, ms1 = 0.0;
+    float d0_evo = uSp0Eco.x, d1_evo = uSp0Eco.y;
+
+    if (uNSpecies == 1) {
+      float M = A.r + (uC > 1 ? A.g : 0.0) + (uC > 2 ? A.b : 0.0);
+      ms0 = M;
+      if (uEvoMode == 1) {
+        d0_evo = pow(max(1e-6, 1.0 - gene.g), uNicheAlpha);
+        d1_evo = pow(max(1e-6, gene.g), uNicheAlpha);
+      } else if (uEvoMode == 3) {
+        // Emergent Predation: convex grazing tradeoff (1-p)^2.4, zero basal decay discount!
+        d0_evo = pow(max(1e-6, 1.0 - gene.r), uNicheAlpha);
+      }
+      if (M > 1e-7) {
+        float gate = (uAllee > 0.0) ? (M*M / (M*M + m0sq)) : 1.0;
+        float mBar = aBar.r + (uC > 1 ? aBar.g : 0.0) + (uC > 2 ? aBar.b : 0.0);
+        float invC = 1.0 / float(uC);
+        vec3 h = vec3(1.0);
+        if (uHomeo > 0.0 && mBar > 1e-6) {
+          h = pow(clamp(vec3(mBar * invC) / (aBar.rgb + vec3(0.05 * mBar)), 0.1, 2.5), vec3(uHomeo));
+        }
+        float wu = M / 0.035; float wu2 = wu * wu;
+        float wispDec = (uWisp > 0.0) ? (uWisp / (1.0 + wu2 * wu2)) : 0.0;
+        float rate = uSp0Eco.z * (d0_evo * fEff.r + (uNFoods > 1 ? d1_evo * fEff.g : 0.0)) * gate;
+        vec3 next3 = clamp(A.rgb + uDt * (rate * h * A.rgb - (uSp0Eco.w + wispDec) * A.rgb), 0.0, 6.0);
+
+        // Emergent Predation (uEvoMode == 3): exact local r<=3 px asymmetric contact digestion max(0, p_x - p_y)!
+        if (uEvoMode == 3 && uPred.x > 0.0) {
+          float pSelf = gene.r;
+          float alleeSelf = (M * M) / (M * M + 0.15 * 0.15);
+          float eatLoss = 0.0;
+          float eatGain = 0.0;
+          float wSum = 0.0;
+          float inv2c2 = 1.0 / (2.0 * 1.85 * 1.85);
+          for (int dy = -3; dy <= 3; dy++) {
+            for (int dx = -3; dx <= 3; dx++) {
+              float d2 = float(dx*dx + dy*dy);
+              if (d2 < 0.5 || d2 > 9.0) continue;
+              float w = exp(-d2 * inv2c2);
+              wSum += w;
+              vec2 nuv = vUv + vec2(float(dx), float(dy)) * px;
+              vec4 nb = texture(uMatter, nuv);
+              float mNb = nb.r + nb.g;
+              if (mNb <= 1e-6) continue;
+              float pNb = texture(uGene, nuv).r;
+              if (pNb > pSelf + 1e-4) {
+                float alleeNb = (mNb * mNb) / (mNb * mNb + 0.15 * 0.15);
+                float wp = (pNb - pSelf) * (0.20 + 0.80 * pNb);
+                eatLoss += w * mNb * wp * alleeNb;
+              } else if (pSelf > pNb + 1e-4) {
+                float wp = (pSelf - pNb) * (0.20 + 0.80 * pSelf);
+                eatGain += w * mNb * wp * alleeSelf;
+              }
+            }
+          }
+          if (wSum > 0.0) {
+            float lossFrac = min(0.45, uPred.x * uDt * (eatLoss / wSum));
+            next3.rg *= (1.0 - lossFrac);
+            float pGut = max(pSelf, 0.05);
+            float gutCap = 0.085 * (pGut * sqrt(pGut)) * uDt * M;
+            float gainAmt = min(gutCap, uPred.y * uPred.x * uDt * M * (eatGain / wSum));
+            if (gainAmt > 1e-7) {
+              vec2 uw = h.rg * (0.70 * A.rg + 0.30 * aBar.rg + vec2(1e-6));
+              next3.rg = clamp(next3.rg + gainAmt * (uw / (uw.x + uw.y)), 0.0, 6.0);
+            }
+          }
+        }
+
+        if (next3.r < 1e-6) next3.r = 0.0;
+        if (uC < 2 || next3.g < 1e-6) next3.g = 0.0;
+        if (uC < 3 || next3.b < 1e-6) next3.b = 0.0;
+        Anext = vec4(next3, 0.0);
+      }
+    } else {
+      // Species 0: channels (r, g); Species 1: channels (b, a)
+      ms0 = A.r + A.g;
+      ms1 = A.b + A.a;
+      float mBar0 = aBar.r + aBar.g;
+      float mBar1 = aBar.b + aBar.a;
+
+      // Exact Symmetric Membrane-Contact Predation Flux (r <= 3 px for R=20 creatures!)
+      // sum(pred_gained) == eff * sum(prey_lost) to machine precision!
+      float contactPred = 0.0;
+      float contactPrey = 0.0;
+      if (uPred.x > 0.0 && (ms0 > 1e-7 || ms1 > 1e-7)) {
+        float wSum = 0.0;
+        float inv2c2 = 1.0 / (2.0 * 1.95 * 1.95);
+        for (int dy = -3; dy <= 3; dy++) {
+          for (int dx = -3; dx <= 3; dx++) {
+            float d2 = float(dx*dx + dy*dy);
+            if (d2 > 9.0) continue;
+            float w = exp(-d2 * inv2c2);
+            vec4 nb = texture(uMatter, vUv + vec2(float(dx), float(dy)) * px);
+            contactPrey += w * (nb.r + nb.g);
+            contactPred += w * (nb.b + nb.a);
+            wSum += w;
+          }
+        }
+        contactPrey /= wSum;
+        contactPred /= wSum;
+      }
+
+      // Species 0 update (Prey / Grazer 0)
+      if (ms0 > 1e-7) {
+        float gate0 = (uAllee > 0.0) ? (ms0*ms0 / (ms0*ms0 + m0sq)) : 1.0;
+        vec2 h0 = vec2(1.0);
+        if (uHomeo > 0.0 && mBar0 > 1e-6) {
+          h0 = pow(clamp(vec2(mBar0 * 0.5) / (aBar.rg + vec2(0.05 * mBar0)), 0.1, 2.5), vec2(uHomeo));
+        }
+        float fe0 = uSp0Eco.x * fEff.r + (uNFoods > 1 ? uSp0Eco.y * fEff.g : 0.0);
+        float rate0 = uSp0Eco.z * fe0 * gate0;
+        float wu0 = ms0 / 0.035; float wu02 = wu0 * wu0;
+        float wisp0 = (uWisp > 0.0) ? (uWisp / (1.0 + wu02 * wu02)) : 0.0;
+        // Grazing + basal decay + wisp dissolution, then exact contact predation removal
+        vec2 n0 = clamp(A.rg + uDt * (rate0 * h0 * A.rg - (uSp0Eco.w + wisp0) * A.rg), 0.0, 6.0);
+        if (uPred.x > 0.0 && contactPred > 1e-7) {
+          float fracLost = min(0.85, uDt * uPred.x * contactPred);
+          n0 *= (1.0 - fracLost);
+        }
+        if (n0.x < 1e-6) n0.x = 0.0;
+        if (n0.y < 1e-6) n0.y = 0.0;
+        Anext.rg = n0;
+      }
+
+      // Species 1 update (Grazer 1 or Obligate Conservative Contact Predator on S0!)
+      if (ms1 > 1e-7) {
+        float gate1 = (uAllee > 0.0) ? (ms1*ms1 / (ms1*ms1 + m0sq)) : 1.0;
+        vec2 h1 = vec2(1.0);
+        if (uHomeo > 0.0 && mBar1 > 1e-6) {
+          h1 = pow(clamp(vec2(mBar1 * 0.5) / (aBar.ba + vec2(0.05 * mBar1)), 0.1, 2.5), vec2(uHomeo));
+        }
+        float fe1 = uSp1Eco.x * fEff.r + (uNFoods > 1 ? uSp1Eco.y * fEff.g : 0.0);
+        float wu1 = ms1 / 0.035; float wu12 = wu1 * wu1;
+        float wisp1 = (uWisp > 0.0) ? (uWisp / (1.0 + wu12 * wu12)) : 0.0;
+        vec2 n1 = clamp(A.ba + uDt * (uSp1Eco.z * fe1 * gate1 * h1 * A.ba - (uSp1Eco.w + wisp1) * A.ba), 0.0, 6.0);
+        // Exact mass-conserving contact eating gain (eff * eat_rate * ms1 * contactPrey)
+        if (uPred.x > 0.0 && uPred.y > 0.0 && contactPrey > 1e-7) {
+          float gain = uPred.y * uDt * uPred.x * ms1 * contactPrey;
+          vec2 u = h1 * (0.70 * A.ba + 0.30 * aBar.ba + vec2(1e-6));
+          n1 = clamp(n1 + gain * (u / (u.x + u.y)), 0.0, 6.0);
+        }
+        if (n1.x < 1e-6) n1.x = 0.0;
+        if (n1.y < 1e-6) n1.y = 0.0;
+        Anext.ba = n1;
+      }
+    }
+
+    // Update Food fields (F0, F1)
+    vec2 fC = F.rg;
+    vec2 fL = texture(uFood, vUv + vec2(-1.0, 0.0)*px).rg;
+    vec2 fR = texture(uFood, vUv + vec2( 1.0, 0.0)*px).rg;
+    vec2 fD = texture(uFood, vUv + vec2( 0.0,-1.0)*px).rg;
+    vec2 fU = texture(uFood, vUv + vec2( 0.0, 1.0)*px).rg;
+    vec2 lap = fL + fR + fD + fU - 4.0 * fC;
+
+    float up0 = uUptake * (d0_evo * ms0 + (uNSpecies > 1 ? uSp1Eco.x * ms1 : 0.0));
+    float up1 = uUptake * (d1_evo * ms0 + (uNSpecies > 1 ? uSp1Eco.y * ms1 : 0.0));
+    float rLoc = (uEvoMode == 2) ? (vUv.x >= 0.5 ? 0.022 : 0.0028) : uRegen;
+    float f0Next = clamp(fC.r + uDt * (rLoc * (1.0 - fC.r) + uDiff * lap.r - up0 * fC.r), 0.0, 1.0);
+    float f1Next = (uNFoods > 1)
+                 ? clamp(fC.g + uDt * (uRegen * (1.0 - fC.g) + uDiff * lap.g - up1 * fC.g), 0.0, 1.0)
+                 : 1.0;
+
+    // Growth-gated organism-scale heritable mutation (with exact reflective [0,1] bounds!)
+    vec4 gNext = gene;
+    if (uEvoMode > 0 && uMutPos.w > 0.5 && ms0 > 0.03) {
+      vec2 curPx = vUv * uN;
+      vec2 d = curPx - uMutPos.xy;
+      d = d - uN * floor(d / uN + 0.5);
+      if (dot(d, d) <= uMutPos.z * uMutPos.z) {
+        gNext.r = reflect01(gene.r + uMutDelta.x);
+        gNext.g = reflect01(gene.g + uMutDelta.y);
+        gNext.b = reflect01(gene.b + uMutDelta.z);
+        gNext.a = reflect01(gene.a + uMutDelta.w);
+      }
+    }
+
+    outMatter = Anext;
+    outFood = vec4(f0Next, f1Next, 0.0, 1.0);
+    outGene = gNext;
+  }`;
+
+  // Pass 6: Classical Lenia Orbium step
+  const FS_CLASSICAL = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform float uN;
+  uniform float uInvZ;
+  in vec2 vUv;
+  out vec4 outMatter;
+  void main() {
+    vec2 px = vec2(1.0 / uN);
+    float sum = 0.0;
+    for (int dy = -13; dy <= 13; dy++) {
+      for (int dx = -13; dx <= 13; dx++) {
+        float dist = sqrt(float(dx*dx + dy*dy));
+        if (dist <= 0.001 || dist >= 12.999) continue;
+        float r = dist / 13.0;
+        sum += texture(uMatter, vUv + vec2(float(dx), float(dy))*px).r * exp(4.0 - 1.0/(r*(1.0-r))) * uInvZ;
+      }
+    }
+    float d = sum - 0.15;
+    float g = 2.0 * exp(-(d*d) / (2.0 * 0.017 * 0.017)) - 1.0;
+    float a = clamp(texture(uMatter, vUv).r + 0.1 * g, 0.0, 1.0);
+    outMatter = vec4(a, 0.0, 0.0, 0.0);
+  }`;
+
+  // Pass 7: Crisp HDR Translucent Bioluminescent Render Shader (0=Sharp Pixel, 1=Crisp Catmull-Rom)
+  const FS_RENDER = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform sampler2D uFood;
+  uniform sampler2D uGene;
+  uniform float uN;
+  uniform int uC;
+  uniform int uNSpecies;
+  uniform int uNFoods;
+  uniform int uEvoMode;
+  uniform int uShowFood;
+  uniform float uFoodVis;
+  uniform int uRenderMode; // 0 = sharp pixel, 1 = crisp Catmull-Rom
+  uniform int uPalette;    // 0 = Bio (Guilds), 1 = Lenia Spectral (translucent iridescent glass)
+  uniform vec2 uCamCenter; // in [0, 1] UV space
+  uniform float uZoom;     // 1.0 .. 10.0
+  in vec2 vUv;
+  out vec4 fragColor;
+
+  vec4 bsplineWeights(float f) {
+    float f2 = f * f, f3 = f2 * f;
+    return vec4(
+      (1.0 - 3.0*f + 3.0*f2 - f3) / 6.0,
+      (4.0 - 6.0*f2 + 3.0*f3) / 6.0,
+      (1.0 + 3.0*f + 3.0*f2 - 3.0*f3) / 6.0,
+      f3 / 6.0
+    );
+  }
+  vec4 catmullWeights(float f) {
+    float f2 = f * f, f3 = f2 * f;
+    return vec4(
+      -0.5*f + f2 - 0.5*f3,
+       1.0 - 2.5*f2 + 1.5*f3,
+       0.5*f + 2.0*f2 - 1.5*f3,
+      -0.5*f2 + 0.5*f3
+    );
+  }
+  vec4 sampleCubic(sampler2D tex, vec2 uv, bool crisp) {
+    vec2 p = uv * uN - 0.5;
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec4 wx = crisp ? catmullWeights(f.x) : bsplineWeights(f.x);
+    vec4 wy = crisp ? catmullWeights(f.y) : bsplineWeights(f.y);
+    vec4 sum = vec4(0.0);
+    for (int y = -1; y <= 2; y++) {
+      float w_y = (y == -1) ? wy.x : (y == 0 ? wy.y : (y == 1 ? wy.z : wy.w));
+      for (int x = -1; x <= 2; x++) {
+        float w_x = (x == -1) ? wx.x : (x == 0 ? wx.y : (x == 1 ? wx.z : wx.w));
+        vec2 suv = (i + vec2(float(x), float(y)) + 0.5) / uN;
+        sum += texture(tex, suv) * (w_x * w_y);
+      }
+    }
+    return max(sum, vec4(0.0));
+  }
+
+  // Soft HDR translucent bioluminescent colormap (never clips to flat solid neon; reveals internal smooth structure!)
+  vec3 bioRamp(float a, vec3 deepC, vec3 midC, vec3 coreC) {
+    float t = 1.0 - exp(-1.15 * max(a, 0.0));
+    float contour = 1.0 + 0.06 * sin(a * 8.5) * smoothstep(0.15, 0.65, a) * (1.0 - t * 0.5);
+    vec3 c1 = mix(deepC, midC, smoothstep(0.0, 0.55, t));
+    vec3 c2 = mix(c1, coreC, smoothstep(0.48, 0.96, t));
+    return c2 * (t * 1.38) * contour;
+  }
+
+  // Classic MATLAB 'jet' Lenia colormap (Lenia_icon4.png: dark navy -> royal blue -> cyan -> yellow/gold -> pure vivid red -> deep crimson!)
+  vec3 leniaSpectral(float m) {
+    float t = clamp(1.0 - exp(-1.35 * max(m, 0.0)), 0.0, 1.0);
+    // Boost top end slightly so peak creature cores (m ~ 1.1..1.5) reach true vivid red & deep crimson
+    float tj = clamp(t * 1.12, 0.0, 1.0);
+    float r = clamp(1.5 - abs(4.0 * tj - 3.0), 0.0, 1.0);
+    float g = clamp(1.5 - abs(4.0 * tj - 2.0), 0.0, 1.0);
+    float b = clamp(1.5 - abs(4.0 * tj - 1.0), 0.0, 1.0);
+    float alpha = smoothstep(0.008, 0.10, m);
+    return vec3(r, g, b) * alpha * 1.08;
+  }
+
+  void main() {
+    vec2 wUv = fract(uCamCenter + (vUv - 0.5) / uZoom);
+    vec4 A;
+    vec4 F;
+    vec4 rim = vec4(0.0);
+    float gv = clamp(texture(uGene, wUv).g, 0.0, 1.0);
+    float dome = 1.0;
+
+    if (uRenderMode == 0) {
+      A = texture(uMatter, wUv);
+      F = texture(uFood, wUv);
+    } else {
+      A = sampleCubic(uMatter, wUv, true);
+      F = sampleCubic(uFood, wUv, false);
+    }
+
+    vec3 col = vec3(0.014, 0.020, 0.032);
+    if (uShowFood == 1) {
+      float f0 = pow(clamp(F.r, 0.0, 1.0), 1.3);
+      if (uEvoMode == 2) {
+        float reef = step(0.5, wUv.x);
+        col += mix(vec3(0.010, 0.075, 0.135), vec3(0.012, 0.155, 0.110), reef) * f0 * uFoodVis;
+        if (abs(wUv.x - 0.5) < (1.0 / uN)) col += vec3(0.06, 0.09, 0.11);
+      } else {
+        col += vec3(0.012, 0.135, 0.115) * f0 * uFoodVis;
+      }
+      if (uNFoods > 1) {
+        float f1 = pow(clamp(F.g, 0.0, 1.0), 1.3);
+        col += vec3(0.085, 0.035, 0.145) * f1 * uFoodVis;
+      }
+    }
+
+    vec3 bio = vec3(0.0);
+    if (uPalette == 1) {
+      // Exact MATLAB 'jet' Lenia colormap (pure vivid red cores, gold rings, cyan/royal-blue halos!)
+      float mAll = A.r + (uC > 1 ? A.g : 0.0) + (uC > 2 ? A.b : 0.0) + (uC > 3 ? A.a : 0.0);
+      bio = leniaSpectral(mAll);
+    } else if (uC == 1) {
+      bio += bioRamp(A.r, vec3(0.28, 0.14, 0.42), vec3(1.05, 0.68, 0.18), vec3(1.18, 0.96, 0.62))
+           + vec3(0.45, 0.30, 0.12) * rim.r;
+    } else if (uNSpecies == 1 && uC == 3) {
+      bio += bioRamp(A.r, vec3(0.42, 0.06, 0.18), vec3(1.12, 0.24, 0.30), vec3(1.22, 0.78, 0.72))
+           + bioRamp(A.g, vec3(0.04, 0.34, 0.22), vec3(0.14, 1.05, 0.48), vec3(0.75, 1.20, 0.85))
+           + bioRamp(A.b, vec3(0.06, 0.16, 0.48), vec3(0.22, 0.56, 1.18), vec3(0.74, 0.92, 1.25));
+      bio += (vec3(0.65, 0.28, 0.32) * rim.r + vec3(0.25, 0.72, 0.42) * rim.g + vec3(0.30, 0.55, 0.85) * rim.b) * 0.40;
+    } else if (uEvoMode == 3) {
+      // Live Emergent Predation Coloring: Emerald-Gold Herbivores (p=0) -> Amber Omnivores -> Crimson-Magenta Carnivores (p=1)
+      float pv = clamp(texture(uGene, wUv).r, 0.0, 1.0);
+      vec3 capDeep  = mix(vec3(0.04, 0.36, 0.28), vec3(0.52, 0.04, 0.16), pv);
+      vec3 capMid   = mix(vec3(0.10, 0.98, 0.72), vec3(1.16, 0.16, 0.38), pv);
+      vec3 capCore  = mix(vec3(0.76, 1.25, 1.06), vec3(1.26, 0.74, 0.88), pv);
+      vec3 coreDeep = mix(vec3(0.46, 0.30, 0.02), vec3(0.34, 0.06, 0.44), pv);
+      vec3 coreMid  = mix(vec3(1.14, 0.84, 0.10), vec3(1.02, 0.26, 1.14), pv);
+      vec3 coreHi   = mix(vec3(1.26, 1.12, 0.62), vec3(1.22, 0.84, 1.26), pv);
+      bio += bioRamp(A.r, capDeep, capMid, capCore) + bioRamp(A.g, coreDeep, coreMid, coreHi);
+      bio += vec3(0.28, 0.30, 0.32) * (1.0 - exp(-1.5 * A.r * A.g));
+    } else if (uEvoMode == 2) {
+      // Live Morphology Coloring: inflation gene.b (0=crimson/rose inflated <-> 1=amber/gold compact) + polarity (r-g)
+      vec4 gm = clamp(texture(uGene, wUv), 0.0, 1.0);
+      float pol = clamp(0.5 + (gm.r - gm.g), 0.0, 1.0);
+      vec3 capDeep  = mix(vec3(0.46, 0.06, 0.24), vec3(0.46, 0.16, 0.03), gm.b);
+      vec3 capMid   = mix(vec3(1.10, 0.22, 0.52), vec3(1.15, 0.62, 0.08), gm.b);
+      vec3 capCore  = mix(vec3(1.22, 0.78, 0.92), vec3(1.25, 0.98, 0.56), gm.b);
+      vec3 coreDeep = mix(vec3(0.04, 0.34, 0.30), vec3(0.04, 0.22, 0.52), pol);
+      vec3 coreMid  = mix(vec3(0.10, 0.96, 0.74), vec3(0.08, 0.78, 1.18), pol);
+      vec3 coreHi   = mix(vec3(0.76, 1.24, 1.08), vec3(0.76, 1.14, 1.26), pol);
+      bio += bioRamp(A.r, capDeep, capMid, capCore) + bioRamp(A.g, coreDeep, coreMid, coreHi);
+      bio += vec3(0.28, 0.30, 0.34) * (1.0 - exp(-1.5 * A.r * A.g));
+    } else if (uEvoMode == 1) {
+      // Live Genome Coloring by niche gene g1 in [0,1]:
+      //   0.0 = Amber/Cyan (F0 specialist), 0.5 = Rose/Mint (ancestor), 1.0 = Violet/Gold (F1 specialist)
+      vec3 capDeep  = mix(vec3(0.45, 0.10, 0.04), vec3(0.36, 0.05, 0.48), gv);
+      vec3 capMid   = mix(vec3(1.12, 0.38, 0.08), vec3(0.98, 0.18, 1.15), gv);
+      vec3 capCore  = mix(vec3(1.24, 0.86, 0.55), vec3(1.20, 0.76, 1.24), gv);
+      vec3 coreDeep = mix(vec3(0.03, 0.28, 0.44), vec3(0.44, 0.32, 0.04), gv);
+      vec3 coreMid  = mix(vec3(0.06, 0.86, 1.15), vec3(1.12, 0.92, 0.16), gv);
+      vec3 coreHi   = mix(vec3(0.72, 1.18, 1.25), vec3(1.25, 1.18, 0.72), gv);
+      bio += bioRamp(A.r, capDeep, capMid, capCore) + bioRamp(A.g, coreDeep, coreMid, coreHi);
+      bio += (capMid * rim.r + coreMid * rim.g) * 0.38;
+      bio += vec3(0.28, 0.30, 0.34) * (1.0 - exp(-1.5 * A.r * A.g));
+    } else {
+      // Species 0: Translucent Amber-Coral Medusa cap + Bioluminescent Cyan core
+      bio += bioRamp(A.r, vec3(0.46, 0.10, 0.04), vec3(1.12, 0.38, 0.10), vec3(1.24, 0.88, 0.58));
+      bio += bioRamp(A.g, vec3(0.03, 0.26, 0.46), vec3(0.06, 0.86, 1.16), vec3(0.74, 1.18, 1.25));
+      bio += (vec3(0.68, 0.38, 0.22) * rim.r + vec3(0.22, 0.65, 0.78) * rim.g) * 0.40;
+      bio += vec3(0.28, 0.32, 0.36) * (1.0 - exp(-1.5 * A.r * A.g));
+
+      // Species 1: Translucent Magenta-Violet wings + Solar Gold core
+      if (uNSpecies > 1) {
+        bio += bioRamp(A.b, vec3(0.40, 0.05, 0.46), vec3(1.06, 0.20, 1.04), vec3(1.22, 0.76, 1.22));
+        bio += bioRamp(A.a, vec3(0.44, 0.32, 0.04), vec3(1.10, 0.94, 0.18), vec3(1.25, 1.18, 0.76));
+        bio += (vec3(0.72, 0.28, 0.78) * rim.b + vec3(0.78, 0.68, 0.24) * rim.a) * 0.42;
+        bio += vec3(0.30, 0.28, 0.32) * (1.0 - exp(-1.5 * A.b * A.a));
+      }
+    }
+    col += bio * dome;
+
+    if (uRenderMode == 0) {
+      col = col / (1.0 + 0.22 * col);
+    } else {
+      col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    }
+    fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.95)), 1.0);
+  }`;
+
+  // Downsample 32x32 telemetry shader -> (S0_mass/LowSpec, S1_mass/HighSpec, F0, F1)
+  const FS_DOWN = `#version 300 es
+  precision highp float;
+  uniform sampler2D uMatter;
+  uniform sampler2D uFood;
+  uniform sampler2D uGene;
+  uniform float uN;
+  uniform int uC;
+  uniform int uNSpecies;
+  uniform int uEvoMode;
+  in vec2 vUv;
+  out vec4 outStat;
+  void main() {
+    float stride = uN / 32.0;
+    vec2 px = vec2(1.0 / uN);
+    float m0 = 0.0, m1 = 0.0, f0 = 0.0, f1 = 0.0;
+    for (int y = 0; y < 4; y++) {
+      for (int x = 0; x < 4; x++) {
+        vec2 off = (vec2(float(x), float(y)) - 1.5) * (stride * 0.25);
+        vec2 uv = vUv + off * px;
+        vec4 s = texture(uMatter, uv);
+        vec4 f = texture(uFood, uv);
+        if (uEvoMode == 1) {
+          float m = s.r + s.g;
+          float gv = texture(uGene, uv).g;
+          if (gv < 0.35) m0 += m;
+          else if (gv > 0.65) m1 += m;
+        } else if (uEvoMode == 3) {
+          float m = s.r + s.g;
+          float pv = texture(uGene, uv).r;
+          if (pv < 0.35) m0 += m;
+          else if (pv > 0.55) m1 += m;
+        } else if (uEvoMode == 2) {
+          float m = s.r + s.g;
+          if (uv.x < 0.5) m0 += m; else m1 += m;
+        } else if (uNSpecies == 1) {
+          m0 += s.r + (uC > 1 ? s.g : 0.0) + (uC > 2 ? s.b : 0.0);
+        } else {
+          m0 += s.r + s.g;
+          m1 += s.b + s.a;
+        }
+        f0 += f.r; f1 += f.g;
+      }
+    }
+    outStat = vec4(m0, m1, f0, f1) / 16.0;
+  }`;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function createProg(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+
+  let progDown2, progDownMF, progAff, progAffHalf, progAlloDown, progAlloBlur, progFlow, progAdv, progBlur, progEco, progClass, progRender, progDown;
+  try {
+    progDown2    = createProg(VS_QUAD, FS_DOWN2);
+    progDownMF   = createProg(VS_QUAD, FS_DOWN_MF);
+    progAff      = createProg(VS_QUAD, makeAffinityFS(12, 1));
+    progAffHalf  = createProg(VS_QUAD, makeAffinityFS(10, 1)); // stride-1 half-res R=10 (zero checkerboard aliasing + 4x faster!)
+    progAlloDown = createProg(VS_QUAD, FS_ALLO_DOWN);
+    progAlloBlur = createProg(VS_QUAD, FS_ALLO_BLUR);
+    progFlow     = createProg(VS_QUAD, FS_FLOW);
+    progAdv    = createProg(VS_QUAD, FS_ADVECT);
+    progBlur   = createProg(VS_QUAD, FS_BLUR);
+    progEco    = createProg(VS_QUAD, FS_ECO);
+    progClass  = createProg(VS_QUAD, FS_CLASSICAL);
+    progRender = createProg(VS_QUAD, FS_RENDER);
+    progDown   = createProg(VS_QUAD, FS_DOWN);
+  } catch (e) { showError('Shader compile error: ' + e.message); return; }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  function makeTex(w, h, useHalfLinear = false) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    const fmt = useHalfLinear ? gl.RGBA16F : TEX_FMT;
+    const typ = useHalfLinear ? gl.HALF_FLOAT : TEX_TYPE;
+    const flt = useHalfLinear ? gl.LINEAR : gl.NEAREST;
+    gl.texImage2D(gl.TEXTURE_2D, 0, fmt, w, h, 0, gl.RGBA, typ, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, flt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, flt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return t;
+  }
+  function makeFbo(textures) {
+    const f = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    textures.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    gl.drawBuffers(textures.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    return f;
+  }
+
+  // Dynamic Grid Textures (supports switching between 256x256 and 512x512 live!)
+  let N = 256, NH = 256;
+  let texMatter = [], fboMatter = [], texFood = [], fboFood = [], texGene = [], fboEcoOut = [];
+  let texMatterHalf, fboMatterHalf, texAff, fboAff, texAffHalf, fboAffHalf, texAllo0, fboAllo0, texAllo1, fboAllo1, texAdvTmp, texGeneMid, fboAdvEco, fboAdvPlain = [];
+  let texFlow0, texFlow1, fboFlow;
+  let texBlurM0, texBlurF0, fboBlur0, texBlurM1, texBlurF1, fboBlur1;
+  let cpuMatter, cpuFood, cpuGene;
+
+  const texStat = makeTex(32, 32);
+  const fboStat = makeFbo([texStat]);
+  const statBuf = new Float32Array(32 * 32 * 4);
+
+  function allocGridTextures(size) {
+    const delTex = (t) => { if (t) gl.deleteTexture(t); };
+    const delFbo = (f) => { if (f) gl.deleteFramebuffer(f); };
+    texMatter.forEach(delTex); texFood.forEach(delTex); texGene.forEach(delTex);
+    fboMatter.forEach(delFbo); fboFood.forEach(delFbo); fboEcoOut.forEach(delFbo); fboAdvPlain.forEach(delFbo);
+    [texMatterHalf, texAff, texAffHalf, texAllo0, texAllo1, texAdvTmp, texGeneMid, texFlow0, texFlow1, texBlurM0, texBlurF0, texBlurM1, texBlurF1].forEach(delTex);
+    [fboMatterHalf, fboAff, fboAffHalf, fboAllo0, fboAllo1, fboAdvEco, fboFlow, fboBlur0, fboBlur1].forEach(delFbo);
+
+    N = size;
+    NH = N >> 1; // Always 2x2-downsample R=20 U, Allo, & Blur to NHxNH (stride-1, zero checkerboard aliasing!)
+    texMatter = [makeTex(N, N), makeTex(N, N)];
+    texFood   = [makeTex(N, N), makeTex(N, N)];
+    texGene   = [makeTex(N, N), makeTex(N, N)];
+    fboMatter = [makeFbo([texMatter[0]]), makeFbo([texMatter[1]])];
+    fboFood   = [makeFbo([texFood[0]]),   makeFbo([texFood[1]])];
+    fboEcoOut = [makeFbo([texMatter[0], texFood[0], texGene[0]]), makeFbo([texMatter[1], texFood[1], texGene[1]])];
+
+    texMatterHalf = makeTex(NH, NH, true); fboMatterHalf = makeFbo([texMatterHalf]);
+    texAff     = makeTex(N, N, true);  fboAff     = makeFbo([texAff]);
+    texAffHalf = makeTex(NH, NH, true); fboAffHalf = makeFbo([texAffHalf]);
+    texAllo0   = makeTex(NH, NH, true); fboAllo0   = makeFbo([texAllo0]);
+    texAllo1   = makeTex(NH, NH, true); fboAllo1   = makeFbo([texAllo1]);
+    texAdvTmp  = makeTex(N, N);
+    texGeneMid = makeTex(N, N);
+    fboAdvEco  = makeFbo([texAdvTmp, texGeneMid]);
+    fboAdvPlain = [makeFbo([texMatter[0], texGene[0]]), makeFbo([texMatter[1], texGene[1]])];
+    texFlow0  = makeTex(N, N, true); texFlow1 = makeTex(N, N, true); fboFlow = makeFbo([texFlow0, texFlow1]);
+    texBlurM0 = makeTex(NH, NH, true); texBlurF0 = makeTex(NH, NH, true); fboBlur0 = makeFbo([texBlurM0, texBlurF0]);
+    texBlurM1 = makeTex(NH, NH, true); texBlurF1 = makeTex(NH, NH, true); fboBlur1 = makeFbo([texBlurM1, texBlurF1]);
+
+    cpuMatter = new Float32Array(N * N * 4);
+    cpuFood   = new Float32Array(N * N * 4);
+    cpuGene   = new Float32Array(N * N * 4);
+  }
+
+  // Classical Orbium kernel norm
+  let orbSum = 0;
+  for (let dy = -13; dy <= 13; dy++) {
+    for (let dx = -13; dx <= 13; dx++) {
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 0.001 || dist >= 12.999) continue;
+      const r = dist / 13.0;
+      orbSum += Math.exp(4.0 - 1.0 / (r * (1.0 - r)));
+    }
+  }
+  const ORB_INV_Z = 1.0 / orbSum;
+
+  // =========================================================================
+  // Simulation State, Camera (Pan & Zoom) & Seeding
+  // =========================================================================
+  let curPresetKey = 'evo_speciation';
+  let curPreset = PRESETS[curPresetKey];
+  let liveEco = {}, liveSp0 = {}, liveSp1 = {};
+  let ping = 0, stepCount = 0, warmupLeft = 0, running = true, stepsPerFrame = 3, foodVis = 1.0, renderMode = 0, paletteMode = 0;
+  let tool = 'pan'; // 'pan' | 's0' | 's1' | 'food'
+  let camX = 0.5, camY = 0.5, camZoom = 1.0;
+  let kernelNorms = [];
+  let histM0 = [], histM1 = [], histFood = [];
+
+  function computeKernelNorms(preset) {
+    const useHalf = (preset.R > 14.0);
+    const maxR = useHalf ? 10 : 12;
+    const stride = 1;
+    const Reff = useHalf ? (preset.R * 0.5) : preset.R;
+    return (preset.kernels || []).map(k => {
+      let sum = 0;
+      const Rk = k.R_rel * Reff;
+      for (let dy = -maxR; dy <= maxR; dy += stride) {
+        for (let dx = -maxR; dx <= maxR; dx += stride) {
+          const dist = Math.hypot(dx, dy);
+          if (dist < Rk) {
+            const rn = dist / Rk;
+            const d0 = (rn - k.r0) / k.w0;
+            let kv = Math.exp(-0.5 * d0 * d0);
+            if (k.b1 && k.b1 > 0.001) {
+              const d1 = (rn - k.r1) / k.w1;
+              kv += k.b1 * Math.exp(-0.5 * d1 * d1);
+            }
+            sum += kv;
+          }
+        }
+      }
+      return sum > 1e-8 ? 1.0 / sum : 0.0;
+    });
+  }
+
+  function addBlobCPU(buf, ch, cx, cy, rad, amp) {
+    const ir = Math.ceil(rad * 2.5);
+    const inv2r2 = 1.0 / (2.0 * rad * rad);
+    const mask = N - 1;
+    for (let dy = -ir; dy <= ir; dy++) {
+      for (let dx = -ir; dx <= ir; dx++) {
+        const v = amp * Math.exp(-(dx*dx + dy*dy) * inv2r2);
+        const tx = (Math.round(cx) + dx + N * 4) & mask;
+        const ty = (Math.round(cy) + dy + N * 4) & mask;
+        buf[(ty * N + tx) * 4 + ch] += v;
+      }
+    }
+  }
+
+  function addSpeciesCreatureCPU(buf, preset, spIdx, cx, cy, ang) {
+    if (preset.mode === 'classical') {
+      const cs = Math.cos(ang), sn = Math.sin(ang), mask = N - 1;
+      for (let dy = -12; dy <= 12; dy++) {
+        for (let dx = -12; dx <= 12; dx++) {
+          const sx = dx * cs + dy * sn + 9.5, sy = -dx * sn + dy * cs + 9.5;
+          if (sx < 0 || sx >= 19 || sy < 0 || sy >= 19) continue;
+          const x0 = Math.floor(sx), y0 = Math.floor(sy);
+          const fx = sx - x0, fy = sy - y0;
+          const v = (1-fx)*(1-fy)*ORBIUM_20[y0][x0] + fx*(1-fy)*ORBIUM_20[y0][x0+1]
+                  + (1-fx)*fy*ORBIUM_20[y0+1][x0] + fx*fy*ORBIUM_20[y0+1][x0+1];
+          const tx = (Math.round(cx) + dx + N * 4) & mask;
+          const ty = (Math.round(cy) + dy + N * 4) & mask;
+          const idx = (ty * N + tx) * 4;
+          buf[idx] = Math.min(1.0, buf[idx] + v);
+        }
+      }
+      return;
+    }
+    const rad = 5.5 * (preset.R / 13.0), amp = 0.9;
+    const dx = Math.cos(ang) * rad * 0.65, dy = Math.sin(ang) * rad * 0.65;
+    if (preset.nSpecies === 1 && preset.C === 3) {
+      addBlobCPU(buf, 0, cx + dx, cy + dy, rad * 0.65, amp);
+      addBlobCPU(buf, 1, cx,      cy,      rad * 0.65, amp);
+      addBlobCPU(buf, 2, cx - dx, cy - dy, rad * 0.65, amp);
+    } else {
+      const c0 = spIdx === 1 && preset.nSpecies > 1 ? 2 : 0;
+      addBlobCPU(buf, c0,     cx + dx, cy + dy, rad * 0.70, amp);
+      addBlobCPU(buf, c0 + 1, cx - dx, cy - dy, rad * 0.70, amp);
+    }
+  }
+
+  function uploadAll() {
+    gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuMatter);
+    gl.bindTexture(gl.TEXTURE_2D, texFood[ping]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuFood);
+    gl.bindTexture(gl.TEXTURE_2D, texGene[ping]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuGene);
+  }
+  function randnJS() {
+    return Math.sqrt(-2.0 * Math.log(Math.random() + 1e-7)) * Math.cos(6.2831853 * Math.random());
+  }
+  function downloadMatter() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboMatter[ping]);
+    gl.readPixels(0, 0, N, N, gl.RGBA, gl.FLOAT, cpuMatter);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  function downloadFood() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFood[ping]);
+    gl.readPixels(0, 0, N, N, gl.RGBA, gl.FLOAT, cpuFood);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  // Clean zero-feedback step using texAff as Pass 3 target when ecoOn
+  function stepSim(ecoOn) {
+    gl.viewport(0, 0, N, N);
+    gl.bindVertexArray(vao);
+    const dst = 1 - ping;
+
+    if (curPreset.mode === 'classical') {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboMatter[dst]);
+      gl.useProgram(progClass);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+      gl.uniform1i(gl.getUniformLocation(progClass, 'uMatter'), 0);
+      gl.uniform1f(gl.getUniformLocation(progClass, 'uN'), N);
+      gl.uniform1f(gl.getUniformLocation(progClass, 'uInvZ'), ORB_INV_Z);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      ping = dst; stepCount++;
+      return;
+    }
+
+    // Pass 1: Affinity -> exact 2x2 downsample + stride-1 half-res fboAffHalf for R>14 (zero subgrid aliasing + 4-8x faster!)
+    const useHalf = (curPreset.R > 14.0);
+    if (useHalf) {
+      gl.viewport(0, 0, NH, NH);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboMatterHalf);
+      gl.useProgram(progDown2);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+      gl.uniform1i(gl.getUniformLocation(progDown2, 'uSrcTex'), 0);
+      gl.uniform1f(gl.getUniformLocation(progDown2, 'uInvSrcN'), 1.0 / N);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
+    const evoOn = curPreset.evoMode || 0;
+    const pAff = useHalf ? progAffHalf : progAff;
+    gl.viewport(0, 0, useHalf ? NH : N, useHalf ? NH : N);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, useHalf ? fboAffHalf : fboAff);
+    gl.useProgram(pAff);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, useHalf ? texMatterHalf : texMatter[ping]);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texGene[ping]);
+    gl.uniform1i(gl.getUniformLocation(pAff, 'uMatter'), 0);
+    gl.uniform1i(gl.getUniformLocation(pAff, 'uGene'), 1);
+    gl.uniform1f(gl.getUniformLocation(pAff, 'uN'), useHalf ? NH : N);
+    gl.uniform1i(gl.getUniformLocation(pAff, 'uKCount'), curPreset.kernels.length);
+    gl.uniform1i(gl.getUniformLocation(pAff, 'uEvoMode'), evoOn);
+    gl.uniform1f(gl.getUniformLocation(pAff, 'uR'), useHalf ? curPreset.R * 0.5 : curPreset.R);
+    const ks = curPreset.kernels;
+    const pad12 = (fn) => { const a = new Array(12).fill(0); ks.forEach((k, i) => a[i] = fn(k, i)); return a; };
+    gl.uniform1iv(gl.getUniformLocation(pAff, 'uSrc'),      new Int32Array(pad12(k => k.src)));
+    gl.uniform1iv(gl.getUniformLocation(pAff, 'uDst'),      new Int32Array(pad12(k => k.dst)));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uRrel'),     new Float32Array(pad12(k => k.R_rel)));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uRingR'),    new Float32Array(pad12(k => k.r0)));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uInvRingW'), new Float32Array(pad12(k => 1.0 / k.w0)));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uRingR2'),   new Float32Array(pad12(k => k.r1 || 0.5)));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uInvRingW2'),new Float32Array(pad12(k => k.w1 ? 1.0 / k.w1 : 1.0)));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uRingB2'),   new Float32Array(pad12(k => k.b1 || 0.0)));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uInvZ'),     new Float32Array(pad12((_, i) => kernelNorms[i])));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uMu'),       new Float32Array(pad12(k => k.mu)));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uInv2Sig2'), new Float32Array(pad12(k => 1.0 / (2.0 * k.sigma * k.sigma))));
+    gl.uniform1fv(gl.getUniformLocation(pAff, 'uH'),        new Float32Array(pad12(k => k.h)));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // Pass 1b/1c: Tag-Free Super-Gaussian Membrane Cushion (and Trophic H/C fields for evoMode==3)
+    const alloRep = (liveEco.alloRep > 0.5) ? liveEco.alloRep : 0.0;
+    if (alloRep > 0.5 || evoOn === 3) {
+      gl.viewport(0, 0, NH, NH);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboAllo1);
+      gl.useProgram(progAlloDown);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texGene[ping]);
+      gl.uniform1i(gl.getUniformLocation(progAlloDown, 'uMatter'), 0);
+      gl.uniform1i(gl.getUniformLocation(progAlloDown, 'uGene'), 1);
+      gl.uniform1i(gl.getUniformLocation(progAlloDown, 'uC'), curPreset.C);
+      gl.uniform1i(gl.getUniformLocation(progAlloDown, 'uNSpecies'), curPreset.nSpecies);
+      gl.uniform1i(gl.getUniformLocation(progAlloDown, 'uEvoMode'), evoOn);
+      gl.uniform1f(gl.getUniformLocation(progAlloDown, 'uInvSrcN'), 1.0 / N);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboAllo0);
+      gl.useProgram(progAlloBlur);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texAllo1);
+      gl.uniform1i(gl.getUniformLocation(progAlloBlur, 'uMom'), 0);
+      gl.uniform2f(gl.getUniformLocation(progAlloBlur, 'uDir'), 1.0 / NH, 0.0);
+      gl.uniform1f(gl.getUniformLocation(progAlloBlur, 'uSigma'), 10.5);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboAllo1);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texAllo0);
+      gl.uniform2f(gl.getUniformLocation(progAlloBlur, 'uDir'), 0.0, 1.0 / NH);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+
+    // Pass 2: Smooth Flow at FULL N x N (5x5 Gaussian-deriv gM + exact half-texel C1 gradients on U & Allo!)
+    gl.viewport(0, 0, N, N);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFlow);
+    gl.useProgram(progFlow);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, useHalf ? texAffHalf : texAff);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texGene[ping]);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texAllo1);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uAff'), 0);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uMatter'), 1);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uGene'), 2);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uAllo'), 3);
+    gl.uniform1f(gl.getUniformLocation(progFlow, 'uN'), N);
+    gl.uniform1f(gl.getUniformLocation(progFlow, 'uAffStep'), useHalf ? (1.0 / NH) : (1.0 / N));
+    gl.uniform1f(gl.getUniformLocation(progFlow, 'uAlloStep'), 1.0 / NH);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uC'), curPreset.C);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uNSpecies'), curPreset.nSpecies);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uEvoMode'), evoOn);
+    gl.uniform1f(gl.getUniformLocation(progFlow, 'uAlloRep'), alloRep);
+    gl.uniform1f(gl.getUniformLocation(progFlow, 'uDt'), curPreset.dt);
+    gl.uniform1f(gl.getUniformLocation(progFlow, 'uMaxDisp'), curPreset.maxDisp);
+    gl.uniform3f(gl.getUniformLocation(progFlow, 'uSp0Flow'), liveSp0.flowScale, liveSp0.repScale, liveSp0.thetaA);
+    gl.uniform3f(gl.getUniformLocation(progFlow, 'uSp1Flow'), liveSp1.flowScale, liveSp1.repScale, liveSp1.thetaA);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // Pass 3: Exact Mass-Conserving Reintegration Tracking at FULL N x N (RGBA32F)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ecoOn ? fboAdvEco : fboAdvPlain[dst]);
+    gl.useProgram(progAdv);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texFlow0);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texFlow1);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texGene[ping]);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uMatter'), 0);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uFlow0'), 1);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uFlow1'), 2);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uGene'), 3);
+    gl.uniform1f(gl.getUniformLocation(progAdv, 'uN'), N);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uC'), curPreset.C);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uEvoMode'), evoOn);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uStep'), stepCount);
+    gl.uniform1f(gl.getUniformLocation(progAdv, 'uS'), curPreset.sReint);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    if (!ecoOn) {
+      // Keep texFood[dst] synced during warmup by leaving food full (both buffers initialized to 1.0)
+      ping = dst;
+      stepCount++;
+      return;
+    }
+
+    // Pass 4a0/4a/4b: Exact 2x2 Downsample + Stride-1 Separable Blur X & Y at NH x NH (zero aliasing!)
+    gl.viewport(0, 0, NH, NH);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboBlur1);
+    gl.useProgram(progDownMF);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texAdvTmp);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texFood[ping]);
+    gl.uniform1i(gl.getUniformLocation(progDownMF, 'uMatter'), 0);
+    gl.uniform1i(gl.getUniformLocation(progDownMF, 'uFood'), 1);
+    gl.uniform1f(gl.getUniformLocation(progDownMF, 'uInvSrcN'), 1.0 / N);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboBlur0);
+    gl.useProgram(progBlur);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBlurM1);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texBlurF1);
+    gl.uniform1i(gl.getUniformLocation(progBlur, 'uMatter'), 0);
+    gl.uniform1i(gl.getUniformLocation(progBlur, 'uFood'), 1);
+    gl.uniform2f(gl.getUniformLocation(progBlur, 'uDir'), 1.0 / NH, 0.0);
+    gl.uniform1f(gl.getUniformLocation(progBlur, 'uCircR'), liveEco.circR * 0.5);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboBlur1);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texBlurM0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texBlurF0);
+    gl.uniform2f(gl.getUniformLocation(progBlur, 'uDir'), 0.0, 1.0 / NH);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    // Pass 5: Multi-Species Grazing, Conservative Predation & Evolution at FULL N x N -> fboEcoOut[dst]
+    gl.viewport(0, 0, N, N);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboEcoOut[dst]);
+    gl.useProgram(progEco);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texAdvTmp);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texFood[ping]);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texBlurM1);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texBlurF1);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, texGeneMid);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uMatter'), 0);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uFood'), 1);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uMBar'), 2);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uFBar'), 3);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uGene'), 4);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uN'), N);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uC'), curPreset.C);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uNSpecies'), curPreset.nSpecies);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uNFoods'), curPreset.nFoods);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uEvoMode'), evoOn);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uDt'), curPreset.dt);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uRegen'), liveEco.regen);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uDiff'), liveEco.diff);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uUptake'), liveEco.uptake);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uAllee'), liveEco.allee);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uHomeo'), liveEco.homeo);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uNicheAlpha'), liveEco.nicheAlpha || 1.7);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uWisp'), 0.0); // Wisp dissolution dropped (taxed Manta wingtips & 20-40% biomass!)
+    const mProb = (evoOn === 3) ? (N === 512 ? 0.42 : 0.22) : (N === 512 ? 0.90 : 0.45);
+    const mutFire = (evoOn > 0 && Math.random() < mProb) ? 1.0 : 0.0;
+    const msig = liveEco.mutSigma || 0.10;
+    gl.uniform4f(gl.getUniformLocation(progEco, 'uMutPos'), Math.random() * N, Math.random() * N, liveEco.mutRad || 9.0, mutFire);
+    gl.uniform4f(gl.getUniformLocation(progEco, 'uMutDelta'), randnJS() * msig, randnJS() * msig, randnJS() * msig, randnJS() * msig);
+    gl.uniform4f(gl.getUniformLocation(progEco, 'uSp0Eco'), liveSp0.diet[0], liveSp0.diet[1], liveSp0.gain, liveSp0.decay);
+    gl.uniform4f(gl.getUniformLocation(progEco, 'uSp1Eco'), liveSp1.diet[0], liveSp1.diet[1], liveSp1.gain, liveSp1.decay);
+    gl.uniform3f(gl.getUniformLocation(progEco, 'uPred'), liveSp1.predEat || 0, liveSp1.predEff || 0, 0.0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    ping = dst;
+    stepCount++;
+  }
+
+  function loadPreset(key) {
+    curPresetKey = key;
+    curPreset = PRESETS[key];
+    liveEco = { ...curPreset.eco };
+    liveSp0 = { ...curPreset.sp0, diet: [...curPreset.sp0.diet] };
+    liveSp1 = { ...curPreset.sp1, diet: [...curPreset.sp1.diet] };
+    kernelNorms = computeKernelNorms(curPreset);
+    syncSliders();
+
+    cpuMatter.fill(0);
+    const ig = curPreset.initGene || [0.5, 0.5, 0.5, 1.0];
+    for (let i = 0; i < N * N; i++) {
+      cpuFood[i * 4 + 0] = 1.0; cpuFood[i * 4 + 1] = 1.0; cpuFood[i * 4 + 2] = 0.0; cpuFood[i * 4 + 3] = 1.0;
+      cpuGene[i * 4 + 0] = ig[0]; cpuGene[i * 4 + 1] = ig[1]; cpuGene[i * 4 + 2] = ig[2]; cpuGene[i * 4 + 3] = ig[3];
+    }
+
+    // Scale initial creature count nicely for 512x512 (3x more creatures in 4x larger ocean!)
+    const scaleN = (N === 512) ? 2.5 : 1.0;
+    const n0 = Math.round(curPreset.seedS0 * scaleN);
+    const n1 = Math.round(curPreset.seedS1 * scaleN);
+    const tot = n0 + n1;
+    const cols = Math.ceil(Math.sqrt(tot));
+    const rows = Math.ceil(tot / cols);
+
+    // Interleave S0 and S1 evenly across the ocean
+    let placed0 = 0, placed1 = 0;
+    for (let i = 0; i < tot; i++) {
+      const wantS1 = (placed1 < n1) && (placed0 >= n0 || (i % Math.max(2, Math.round(tot / Math.max(1, n1))) === 0));
+      const sp = wantS1 ? 1 : 0;
+      if (sp === 0) placed0++; else placed1++;
+      const cx = ((i % cols) + 0.5) * (N / cols) + (Math.random() - 0.5) * (N / cols * 0.45);
+      const cy = (Math.floor(i / cols) + 0.5) * (N / rows) + (Math.random() - 0.5) * (N / rows * 0.45);
+      addSpeciesCreatureCPU(cpuMatter, curPreset, sp, cx, cy, Math.random() * Math.PI * 2);
+      // In Preset 1 (Speciation), give each founder its own distinct MHC tag g.b while keeping diet gene g.g = 0.50 clonal!
+      if (curPreset.evoMode === 1) {
+        const mhcVal = (i + 0.5) / tot;
+        const ir = 22, mask = N - 1;
+        for (let dy = -ir; dy <= ir; dy++) {
+          for (let dx = -ir; dx <= ir; dx++) {
+            if (dx*dx + dy*dy > ir*ir) continue;
+            const tx = (Math.round(cx) + dx + N * 4) & mask;
+            const ty = (Math.round(cy) + dy + N * 4) & mask;
+            cpuGene[(ty * N + tx) * 4 + 2] = mhcVal;
+          }
+        }
+      }
+    }
+
+    // Upload both ping and pong food textures to 1.0 so warmup stays clean
+    ping = 0;
+    uploadAll();
+    gl.bindTexture(gl.TEXTURE_2D, texFood[1]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuFood);
+    gl.bindTexture(gl.TEXTURE_2D, texGene[1]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuGene);
+
+    // Spread warmup asynchronously across frames (prevents GPU watchdog timeout in Chrome!)
+    warmupLeft = curPreset.warmup;
+    stepCount = 0;
+    histM0 = []; histM1 = []; histFood = [];
+
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === key));
+    const showTwo = (curPreset.nSpecies > 1 || curPreset.evoMode);
+    document.getElementById('hM1Wrap').style.display = showTwo ? 'inline' : 'none';
+    document.getElementById('leg0').textContent = curPreset.evoMode === 1 ? '\u2014 Amber Spec (g<0.35)' : (curPreset.evoMode === 2 ? '\u2014 Desert (Left)' : (curPreset.evoMode === 3 ? '\u2014 Herbivores (p<0.35)' : (key === 'glass_orbium' ? '\u2014 Glass Orbium' : '\u2014 S0 Biomass')));
+    document.getElementById('leg1').textContent = curPreset.evoMode === 1 ? '\u2014 Violet Spec (g>0.65)' : (curPreset.evoMode === 2 ? '\u2014 Reef (Right)' : (curPreset.evoMode === 3 ? '\u2014 Carnivores (p>0.55)' : (key === 'glass_orbium' ? '\u2014 Glass Planarian' : '\u2014 S1 Biomass')));
+    setPaletteMode(curPreset.preferSpectral ? 1 : 0);
+    document.getElementById('ecoSection').style.opacity = liveEco.enabled ? '1.0' : '0.45';
+  }
+
+  // =========================================================================
+  // Telemetry & Sparkline (S0, S1, Food)
+  // =========================================================================
+  const sparkCanvas = document.getElementById('sparkCanvas');
+  const sctx = sparkCanvas.getContext('2d');
+
+  function sampleTelemetry() {
+    gl.viewport(0, 0, 32, 32);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboStat);
+    gl.useProgram(progDown);
+    gl.bindVertexArray(vao);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texFood[ping]);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texGene[ping]);
+    gl.uniform1i(gl.getUniformLocation(progDown, 'uMatter'), 0);
+    gl.uniform1i(gl.getUniformLocation(progDown, 'uFood'), 1);
+    gl.uniform1i(gl.getUniformLocation(progDown, 'uGene'), 2);
+    gl.uniform1f(gl.getUniformLocation(progDown, 'uN'), N);
+    gl.uniform1i(gl.getUniformLocation(progDown, 'uC'), curPreset.C);
+    gl.uniform1i(gl.getUniformLocation(progDown, 'uNSpecies'), curPreset.nSpecies);
+    gl.uniform1i(gl.getUniformLocation(progDown, 'uEvoMode'), curPreset.evoMode || 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.FLOAT, statBuf);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    let m0 = 0, m1 = 0, f0 = 0, f1 = 0;
+    for (let i = 0; i < 32 * 32; i++) {
+      m0 += statBuf[i*4+0]; m1 += statBuf[i*4+1];
+      f0 += statBuf[i*4+2]; f1 += statBuf[i*4+3];
+    }
+    const blockArea = (N / 32) * (N / 32);
+    const mass0 = m0 * blockArea;
+    const mass1 = m1 * blockArea;
+    const meanF = (curPreset.nFoods > 1 ? 0.5 * (f0 + f1) : f0) / (32 * 32);
+
+    document.getElementById('hM0').textContent = Math.round(mass0);
+    document.getElementById('hM1').textContent = Math.round(mass1);
+    document.getElementById('hFood').textContent = Math.round(meanF * 100) + '%';
+
+    histM0.push(mass0); histM1.push(mass1); histFood.push(meanF);
+    if (histM0.length > 160) { histM0.shift(); histM1.shift(); histFood.shift(); }
+
+    const W = sparkCanvas.width, H = sparkCanvas.height;
+    sctx.clearRect(0, 0, W, H);
+    if (histM0.length < 2) return;
+    const maxM = Math.max(2000, ...histM0, ...histM1) * 1.12;
+
+    const drawLine = (arr, color, norm, lw) => {
+      sctx.strokeStyle = color; sctx.lineWidth = lw;
+      sctx.beginPath();
+      arr.forEach((v, i) => {
+        const x = (i / (arr.length - 1)) * W;
+        const y = H - 5 - Math.min(1, v / norm) * (H - 10);
+        if (i === 0) sctx.moveTo(x, y); else sctx.lineTo(x, y);
+      });
+      sctx.stroke();
+    };
+    drawLine(histFood, '#38d9a9', 1.0, 1.3);
+    drawLine(histM0,   '#ff8c38', maxM, 1.8);
+    if (curPreset.nSpecies > 1 || curPreset.evoMode) drawLine(histM1, '#e85dff', maxM, 1.8);
+  }
+
+  // =========================================================================
+  // UI Wiring + Smooth Pan & Zoom Interaction
+  // =========================================================================
+  function updateZoomUI() {
+    document.getElementById('zText').textContent = camZoom.toFixed(1) + '\u00d7';
+  }
+  function resetView() { camX = 0.5; camY = 0.5; camZoom = 1.0; updateZoomUI(); }
+
+  function screenToWorldUV(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = (clientX - rect.left) / rect.width;
+    const sy = 1.0 - (clientY - rect.top) / rect.height;
+    const wx = ((camX + (sx - 0.5) / camZoom) % 1 + 1) % 1;
+    const wy = ((camY + (sy - 0.5) / camZoom) % 1 + 1) % 1;
+    return [wx, wy, sx, sy];
+  }
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const [wxBefore, wyBefore, sx, sy] = screenToWorldUV(e.clientX, e.clientY);
+    const factor = Math.exp(-e.deltaY * 0.0022);
+    camZoom = Math.min(10.0, Math.max(1.0, camZoom * factor));
+    // Keep the exact world point under the mouse cursor fixed while zooming!
+    camX = ((wxBefore - (sx - 0.5) / camZoom) % 1 + 1) % 1;
+    camY = ((wyBefore - (sy - 0.5) / camZoom) % 1 + 1) % 1;
+    updateZoomUI();
+  }, { passive: false });
+
+  canvas.addEventListener('dblclick', resetView);
+  document.getElementById('btnZoomIn').addEventListener('click', () => { camZoom = Math.min(10.0, camZoom * 1.4); updateZoomUI(); });
+  document.getElementById('btnZoomOut').addEventListener('click', () => { camZoom = Math.max(1.0, camZoom / 1.4); updateZoomUI(); });
+  document.getElementById('btnResetView').addEventListener('click', resetView);
+
+  let dragging = false, lastX = 0, lastY = 0;
+  function paintFoodAtUV(wx, wy) {
+    downloadFood();
+    const cx = wx * N, cy = wy * N, rad = 16, mask = N - 1;
+    for (let dy = -rad; dy <= rad; dy++) {
+      for (let dx = -rad; dx <= rad; dx++) {
+        if (dx*dx + dy*dy > rad*rad) continue;
+        const tx = (Math.round(cx) + dx + N * 4) & mask;
+        const ty = (Math.round(cy) + dy + N * 4) & mask;
+        cpuFood[(ty * N + tx) * 4 + 0] = 1.0;
+        cpuFood[(ty * N + tx) * 4 + 1] = 1.0;
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, texFood[ping]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuFood);
+  }
+
+  canvas.addEventListener('mousedown', (e) => {
+    dragging = true; lastX = e.clientX; lastY = e.clientY;
+    const [wx, wy] = screenToWorldUV(e.clientX, e.clientY);
+    if (tool === 'pan') {
+      canvas.classList.add('dragging');
+    } else if (tool === 'food') {
+      paintFoodAtUV(wx, wy);
+    } else if (tool === 's0' || tool === 's1') {
+      downloadMatter();
+      const sp = (tool === 's1' && curPreset.nSpecies > 1) ? 1 : 0;
+      addSpeciesCreatureCPU(cpuMatter, curPreset, sp, wx * N, wy * N, Math.random() * Math.PI * 2);
+      gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuMatter);
+    }
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    if (tool === 'pan') {
+      const rect = canvas.getBoundingClientRect();
+      const dx = (e.clientX - lastX) / rect.width / camZoom;
+      const dy = (e.clientY - lastY) / rect.height / camZoom;
+      camX = ((camX - dx) % 1 + 1) % 1;
+      camY = ((camY + dy) % 1 + 1) % 1;
+      lastX = e.clientX; lastY = e.clientY;
+    } else if (tool === 'food') {
+      const [wx, wy] = screenToWorldUV(e.clientX, e.clientY);
+      paintFoodAtUV(wx, wy);
+    }
+  });
+  window.addEventListener('mouseup', () => { dragging = false; canvas.classList.remove('dragging'); });
+
+  const toolBtns = { pan: 'toolPan', s0: 'toolS0', s1: 'toolS1', food: 'toolFood' };
+  Object.entries(toolBtns).forEach(([k, id]) => {
+    document.getElementById(id).addEventListener('click', () => {
+      tool = k;
+      Object.entries(toolBtns).forEach(([tk, tid]) => document.getElementById(tid).classList.toggle('active-tool', tk === k));
+      canvas.classList.toggle('crosshair', k !== 'pan');
+    });
+  });
+
+  function syncSliders() {
+    const set = (id, vid, v, fmt) => { document.getElementById(id).value = v; document.getElementById(vid).textContent = fmt(v); };
+    set('sRegen',     'vRegen',     liveEco.regen,         v => v.toFixed(4));
+    set('sGain',      'vGain',      liveSp0.gain,          v => v.toFixed(3));
+    set('sPredEat',   'vPredEat',   liveSp1.predEat || 0, v => v.toFixed(2));
+    set('sPredEff',   'vPredEff',   liveSp1.predEff || 0, v => v.toFixed(2));
+    set('sHomeo',     'vHomeo',     liveEco.homeo,        v => v.toFixed(2));
+    set('sAllo',      'vAllo',      liveEco.alloRep || 0, v => Math.round(v));
+  }
+  document.getElementById('sSpf').addEventListener('input', e => { stepsPerFrame = parseInt(e.target.value, 10); document.getElementById('vSpf').textContent = stepsPerFrame; });
+  document.getElementById('sFoodVis').addEventListener('input', e => { foodVis = parseFloat(e.target.value); document.getElementById('vFoodVis').textContent = foodVis.toFixed(1); });
+  document.getElementById('sRegen').addEventListener('input', e => { liveEco.regen = parseFloat(e.target.value); document.getElementById('vRegen').textContent = liveEco.regen.toFixed(4); });
+  document.getElementById('sGain').addEventListener('input', e => { liveSp0.gain = parseFloat(e.target.value); if (curPresetKey !== 'pred_prey') liveSp1.gain = liveSp0.gain; document.getElementById('vGain').textContent = liveSp0.gain.toFixed(3); });
+  document.getElementById('sPredEat').addEventListener('input', e => { liveSp1.predEat = parseFloat(e.target.value); document.getElementById('vPredEat').textContent = liveSp1.predEat.toFixed(2); });
+  document.getElementById('sPredEff').addEventListener('input', e => { liveSp1.predEff = parseFloat(e.target.value); document.getElementById('vPredEff').textContent = liveSp1.predEff.toFixed(2); });
+  document.getElementById('sHomeo').addEventListener('input', e => { liveEco.homeo = parseFloat(e.target.value); document.getElementById('vHomeo').textContent = liveEco.homeo.toFixed(2); });
+  document.getElementById('sAllo').addEventListener('input', e => { liveEco.alloRep = parseFloat(e.target.value); document.getElementById('vAllo').textContent = Math.round(liveEco.alloRep); });
+
+  document.querySelectorAll('.preset-btn').forEach(btn => btn.addEventListener('click', () => loadPreset(btn.dataset.preset)));
+  document.getElementById('btnPlay').addEventListener('click', e => { running = !running; e.target.textContent = running ? 'Pause' : 'Play'; });
+  document.getElementById('btnReset').addEventListener('click', () => loadPreset(curPresetKey));
+  document.getElementById('btnSeed').addEventListener('click', () => {
+    downloadMatter();
+    for (let i = 0; i < 4; i++) addSpeciesCreatureCPU(cpuMatter, curPreset, 0, Math.random()*N, Math.random()*N, Math.random()*Math.PI*2);
+    if (curPreset.nSpecies > 1) {
+      for (let i = 0; i < 3; i++) addSpeciesCreatureCPU(cpuMatter, curPreset, 1, Math.random()*N, Math.random()*N, Math.random()*Math.PI*2);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, N, N, gl.RGBA, gl.FLOAT, cpuMatter);
+  });
+
+  function setWorldSize(sz) {
+    document.getElementById('size512').classList.toggle('active-size', sz === 512);
+    document.getElementById('size256').classList.toggle('active-size', sz === 256);
+    stepsPerFrame = (sz === 512) ? 2 : 3;
+    document.getElementById('sSpf').value = stepsPerFrame;
+    document.getElementById('vSpf').textContent = stepsPerFrame;
+    allocGridTextures(sz);
+    resetView();
+    loadPreset(curPresetKey);
+  }
+  document.getElementById('size512').addEventListener('click', () => setWorldSize(512));
+  document.getElementById('size256').addEventListener('click', () => setWorldSize(256));
+
+  function setRenderMode(m) {
+    renderMode = m;
+    document.getElementById('rendPixel').classList.toggle('active-size', m === 0);
+    document.getElementById('rendCrisp').classList.toggle('active-size', m === 1);
+  }
+  document.getElementById('rendPixel').addEventListener('click', () => setRenderMode(0));
+  document.getElementById('rendCrisp').addEventListener('click', () => setRenderMode(1));
+
+  function setPaletteMode(p) {
+    paletteMode = p;
+    document.getElementById('palBio').classList.toggle('active-size', p === 0);
+    document.getElementById('palSpectral').classList.toggle('active-size', p === 1);
+  }
+  document.getElementById('palBio').addEventListener('click', () => setPaletteMode(0));
+  document.getElementById('palSpectral').addEventListener('click', () => setPaletteMode(1));
+
+  // =========================================================================
+  // Main Render Loop
+  // =========================================================================
+  let frameCount = 0, lastFpsTime = performance.now(), fpsFrames = 0;
+
+  function render() {
+    if (running) {
+      if (warmupLeft > 0) {
+        const nW = Math.min(warmupLeft, 6);
+        for (let s = 0; s < nW; s++) stepSim(false);
+        warmupLeft -= nW;
+        if (warmupLeft === 0) stepCount = 0;
+      } else {
+        for (let s = 0; s < stepsPerFrame; s++) stepSim(liveEco.enabled);
+      }
+    }
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.useProgram(progRender);
+    gl.bindVertexArray(vao);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texMatter[ping]);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texFood[ping]);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texGene[ping]);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uMatter'), 0);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uFood'), 1);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uGene'), 2);
+    gl.uniform1f(gl.getUniformLocation(progRender, 'uN'), N);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uC'), curPreset.C);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uNSpecies'), curPreset.nSpecies);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uNFoods'), curPreset.nFoods);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uEvoMode'), curPreset.evoMode || 0);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uShowFood'), liveEco.enabled ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(progRender, 'uFoodVis'), foodVis);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uRenderMode'), renderMode);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uPalette'), paletteMode);
+    gl.uniform2f(gl.getUniformLocation(progRender, 'uCamCenter'), camX, camY);
+    gl.uniform1f(gl.getUniformLocation(progRender, 'uZoom'), camZoom);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    document.getElementById('hStep').textContent = stepCount;
+    frameCount++; fpsFrames++;
+    const now = performance.now();
+    if (now - lastFpsTime >= 500) {
+      document.getElementById('hFps').textContent = Math.round((fpsFrames * 1000) / (now - lastFpsTime));
+      fpsFrames = 0; lastFpsTime = now;
+    }
+    if (frameCount % 15 === 0) sampleTelemetry();
+    requestAnimationFrame(render);
+  }
+
+  allocGridTextures(256);
+  loadPreset('evo_speciation');
+  sampleTelemetry();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
