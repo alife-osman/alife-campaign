@@ -540,12 +540,12 @@
     },
     evo_pred: {
       mode: 'flow', evoMode: 3, C: 2, nSpecies: 1, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
-      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50, thetaA: 1.8352 * 0.90, diet:[1.0, 0.0], gain:0.064, decay:0.014 },
-      sp1: { flowScale: 1.0, repScale: 1.0, thetaA: 2.0, diet:[0.0, 0.0], gain:0.0, decay:0.014, predEat:3.20, predEff:0.70 },
+      sp0: { flowScale: 22.5024 * S20, repScale: 9.9429 * S20 * 0.50, thetaA: 1.8352 * 0.90, diet:[1.0, 0.0], gain:0.078, decay:0.014 },
+      sp1: { flowScale: 1.0, repScale: 1.0, thetaA: 2.0, diet:[0.0, 0.0], gain:0.0, decay:0.014, predEat:2.50, predEff:0.70 },
       kernels: makeK_Medusa(0),
       seedS0: 10, seedS1: 0, warmup: 120,
       initGene: [0.00, 0.85, 0.50, 0.00], // g.r=carnivory(0), g.g=per-pixel shell sensitivity s(0.85!), g.b=taxis(0.50), g.a=neut(0)
-      eco: { enabled: true, regen: 0.0095, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, nicheAlpha: 2.45, mutSigma: 0.10, mutRad: 14.0, alloRep: 45 }
+      eco: { enabled: true, regen: 0.0115, diff: 0.025, uptake: 0.14, allee: 0.22, homeo: 1.50, circR: 13.8, nicheAlpha: 2.50, mutSigma: 0.085, mutRad: 14.0, alloRep: 45 }
     },
     pred_prey: {
       mode: 'flow', C: 4, nSpecies: 2, nFoods: 1, R: 20.0, dt: 0.12, sReint: 1.15, maxDisp: 1.30,
@@ -1111,7 +1111,7 @@
             float lossFrac = min(0.45, uPred.x * uDt * (eatLoss / wSum));
             next3.rg *= (1.0 - lossFrac);
             float pGut = max(pSelf, 0.05);
-            float gutCap = 0.14 * (pGut * sqrt(pGut)) * uDt * M;
+            float gutCap = 0.11 * (pGut * sqrt(pGut)) * uDt * M;
             float gainAmt = min(gutCap, uPred.y * uPred.x * uDt * M * (eatGain / wSum));
             if (gainAmt > 1e-7) {
               vec2 uw = h.rg * (0.70 * A.rg + 0.30 * aBar.rg + vec2(1e-6));
@@ -1908,7 +1908,7 @@
     gl.uniform1f(gl.getUniformLocation(progEco, 'uHomeo'), liveEco.homeo);
     gl.uniform1f(gl.getUniformLocation(progEco, 'uNicheAlpha'), liveEco.nicheAlpha || 1.7);
     gl.uniform1f(gl.getUniformLocation(progEco, 'uWisp'), 0.0); // Wisp dissolution dropped (taxed Manta wingtips & 20-40% biomass!)
-    const mProb = (evoOn === 3) ? (N === 512 ? 0.65 : 0.35) : (N === 512 ? 0.90 : 0.45);
+    const mProb = (evoOn === 3) ? (N === 512 ? 0.45 : 0.24) : (N === 512 ? 0.90 : 0.45);
     const mutFire = (evoOn > 0 && Math.random() < mProb) ? 1.0 : 0.0;
     const msig = liveEco.mutSigma || 0.10;
     gl.uniform4f(gl.getUniformLocation(progEco, 'uMutPos'), Math.random() * N, Math.random() * N, liveEco.mutRad || 9.0, mutFire);
