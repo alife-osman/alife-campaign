@@ -7,6 +7,7 @@ Continuous-field artificial life built in pure C (`Accelerate`/vDSP FFT) and rea
 - **Headless Replay Studio (512×512 Open World Highlight):** https://alife-osman.github.io/alife-campaign/web/replay.html
 - **Exp 12 Full Report (Symmetric Shell Armor, Autotoxic Waste & Open-World Evolution):** [`EXP12_REPORT.md`](EXP12_REPORT.md)
 - **Exp 13 Causal Transplants & Technical Audits (2×2 Membrane & Morph Transplants, Apparent Competition):** [`EXP13_REPORT.md`](EXP13_REPORT.md)
+- **Exp 15 De Novo Origin of Biological Individuality (`s = 0` Continuous Soup → Discrete Individuals):** [`EXP15_REPORT.md`](EXP15_REPORT.md)
 
 Or run locally:
 ```sh
@@ -28,10 +29,11 @@ Open `http://127.0.0.1:8080` in Chrome, Safari, or Firefox.
 
 ## Repository Layout
 - [`src/`](src/) — Core C FFT engine (`sim_core.{h,c}`) and evolutionary genome engine (`evo_core.{h,c}`).
-- [`experiments/`](experiments/) — Reproducible headless experiments (`exp1`–`exp13`, `search_glass_orbium.c`).
+- [`experiments/`](experiments/) — Reproducible headless experiments (`exp1`–`exp15`, `search_glass_orbium.c`).
 - [`web/index.html`](web/index.html) — Self-contained WebGL2 GPU simulator (`256 × 256` & `512 × 512`, pan/zoom, `Bio` & `Lenia Jet` palettes, tag-free `Membrane Bounce`).
 - [`web/replay.html`](web/replay.html) — WebGL2 Headless Replay Studio for saved `.alife` recordings (6 live shader lenses, `0.25×`–`16×` speed, trait inspector, synced telemetry).
 - [`results/`](results/) — Validated organism genomes (`.json`), Lotka–Volterra time series (`.csv`), and visual snapshots (`.png`).
 - [`EXP12_REPORT.md`](EXP12_REPORT.md) — Self-contained writeup of the `512 × 512` 11-gene multi-biome open world, symmetric shell arms race (`s_H > s_C`), and autotoxic waste calibration.
 - [`EXP13_REPORT.md`](EXP13_REPORT.md) — Causal `2×2` membrane & morphology transplants (`s` sign reversal under predation vs. Holt apparent competition) + cross-body mutation & counterfactual efficiency audits.
+- [`EXP15_REPORT.md`](EXP15_REPORT.md) — De novo evolution of biological individuality from an unindividuated `s = 0.00` substrate (`PROD` vs. `SUMSQ` vs. `SUMLIN`, predator-free vs. predation, density-matched `s → 0` ablation probes).
 - [`DESIGN.md`](DESIGN.md) — Complete equations, parameter budgets, and experimental results.
