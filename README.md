@@ -2,8 +2,10 @@
 
 Continuous-field artificial life built in pure C (`Accelerate`/vDSP FFT) and real-time WebGL2 (`web/index.html`): motile multi-organ creatures, depletable grazing ecologies with multi-generation fission, dual-resource coexistence, exact mass-conserving contact predation, tag-free physical individuality, and in-world natural selection verified against matched neutral controls.
 
-## Quick Start (Live Browser Viewer)
-**Play live online (GitHub Pages):** https://alife-osman.github.io/alife-campaign/web/
+## Quick Start (Live Browser Viewer & Replay Studio)
+- **Live GPU Explorer (GitHub Pages):** https://alife-osman.github.io/alife-campaign/web/
+- **Headless Replay Studio (512×512 Open World Highlight):** https://alife-osman.github.io/alife-campaign/web/replay.html
+- **Exp 12 Full Report (Symmetric Shell Armor, Autotoxic Waste & Open-World Evolution):** [`EXP12_REPORT.md`](EXP12_REPORT.md)
 
 Or run locally:
 ```sh
@@ -25,7 +27,9 @@ Open `http://127.0.0.1:8080` in Chrome, Safari, or Firefox.
 
 ## Repository Layout
 - [`src/`](src/) — Core C FFT engine (`sim_core.{h,c}`) and evolutionary genome engine (`evo_core.{h,c}`).
-- [`experiments/`](experiments/) — Reproducible headless experiments (`exp1`–`exp10`, `search_glass_orbium.c`).
+- [`experiments/`](experiments/) — Reproducible headless experiments (`exp1`–`exp12`, `search_glass_orbium.c`).
 - [`web/index.html`](web/index.html) — Self-contained WebGL2 GPU simulator (`256 × 256` & `512 × 512`, pan/zoom, `Bio` & `Lenia Jet` palettes, tag-free `Membrane Bounce`).
+- [`web/replay.html`](web/replay.html) — WebGL2 Headless Replay Studio for saved `.alife` recordings (6 live shader lenses, `0.25×`–`16×` speed, trait inspector, synced telemetry).
 - [`results/`](results/) — Validated organism genomes (`.json`), Lotka–Volterra time series (`.csv`), and visual snapshots (`.png`).
+- [`EXP12_REPORT.md`](EXP12_REPORT.md) — Self-contained writeup of the `512 × 512` 11-gene multi-biome open world, symmetric shell arms race (`s_H > s_C`), and autotoxic waste calibration.
 - [`DESIGN.md`](DESIGN.md) — Complete equations, parameter budgets, and experimental results.

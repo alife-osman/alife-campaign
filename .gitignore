@@ -2,6 +2,7 @@
 /bench_fft
 /diag_*
 /exp[0-9]*
+!/*.md
 /search_*
 *.o
 *.dSYM/
