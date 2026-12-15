@@ -267,7 +267,8 @@
     <div id="emptyOverlay">
       <div style="font-size:15px;color:#fff;font-weight:600">ALife Headless Replay Studio</div>
       <div id="statusMsg">Searching for saved .alife recordings...</div>
-      <div style="font-size:11px;opacity:.75">Drop a <code>.alife</code> (+ optional <code>.json</code>) file anywhere, or pick from the sidebar.</div>
+      <button class="btn primary" id="btnPickOverlay" style="margin-top:4px;padding:7px 14px">Open .alife (+ .json) File…</button>
+      <div style="font-size:11px;opacity:.75;max-width:420px;line-height:1.4">Tip: select both <code>open_world_512.alife</code> and <code>open_world_512.json</code> from <code>results/</code>, or run <code>python3 serve.py</code> and open <code>http://127.0.0.1:8080/replay.html</code> for auto-discovery.</div>
     </div>
   </div>
 
@@ -779,6 +780,12 @@
       if (f.name.endsWith('.alife')) aFile = f;
       else if (f.name.endsWith('.json')) jFile = f;
     }
+    if (!aFile && jFile && header) {
+      telemetry = JSON.parse(await jFile.text());
+      drawCharts();
+      if (curFramePlanes) updateHUD(curFramePlanes);
+      return;
+    }
     if (!aFile) return;
     playing = false;
     updatePlayBtn();
@@ -986,6 +993,7 @@
   const dropZone = document.getElementById('dropZone');
   const fileInput = document.getElementById('fileInput');
   dropZone.onclick = () => fileInput.click();
+  document.getElementById('btnPickOverlay').onclick = () => fileInput.click();
   fileInput.onchange = (e) => loadFromLocalFiles(e.target.files);
   ['dragenter', 'dragover'].forEach(ev => window.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.add('over'); }));
   ['dragleave', 'drop'].forEach(ev => window.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove('over'); }));
@@ -999,6 +1007,11 @@
   };
 
   async function initDiscovery() {
+    if (location.protocol === 'file:') {
+      document.getElementById('statusMsg').textContent =
+        'Opened via file:// — browsers block automatic loading of local files. Click below to pick results/open_world_512.alife (+ .json), or run python3 serve.py.';
+      return;
+    }
     const params = new URLSearchParams(location.search);
     if (params.get('file')) {
       const f = params.get('file');
