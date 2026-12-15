@@ -1,0 +1,10 @@
+{
+  "replays": [
+    {
+      "name": "open_world_512_demo",
+      "label": "Flagship 512x512 Open World Highlight (30 frames, 5.6 MB)",
+      "alife": "./replays/open_world_512_demo.alife",
+      "json": "./replays/open_world_512_demo.json"
+    }
+  ]
+}

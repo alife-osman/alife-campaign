@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>ALife Campaign — Headless Replay Studio</title>
+<style>
+  :root {
+    --bg: #05080d;
+    --panel: #0c121b;
+    --card: #101824;
+    --border: #1b2636;
+    --text: #e2ebf5;
+    --muted: #7d92ad;
+    --accent: #38d9a9;
+    --warn: #ffab40;
+    --danger: #ff5c7c;
+    --violet: #b97cff;
+    --cyan: #4dd0e1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, monospace;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  #stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    gap: 10px;
+    position: relative;
+    background: radial-gradient(circle at center, #0a111a 0%, #04060a 100%);
+    min-width: 0;
+  }
+  #canvasWrap {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 24px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(56,217,169,0.08);
+  }
+  canvas#simCanvas {
+    display: block;
+    width: min(76vh, calc(100vw - 395px));
+    height: min(76vh, calc(100vw - 395px));
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas#simCanvas.dragging { cursor: grabbing; }
+  #hud {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    background: rgba(6,10,16,0.82);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 7px;
+    padding: 6px 11px;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .biomeOverlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    opacity: 0.78;
+  }
+  .biomeOverlay.hidden { display: none; }
+  .biomeCell {
+    border: 1px dashed rgba(255,255,255,0.12);
+    padding: 42px 10px 10px 10px;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: rgba(226,235,245,0.65);
+    text-shadow: 0 1px 4px #000;
+  }
+  .biomeCell:nth-child(3), .biomeCell:nth-child(4) { padding-top: 10px; }
+  #inspector {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    background: rgba(6,10,16,0.86);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: 7px;
+    padding: 5px 9px;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    pointer-events: none;
+    max-width: 72%;
+  }
+  #zoomBadge {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    background: rgba(6,10,16,0.82);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  #zoomBadge button {
+    background: #172231;
+    border: 1px solid #2b3c52;
+    color: var(--text);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  #transport {
+    width: min(76vh, calc(100vw - 395px));
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .t-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    background: #162130;
+    border: 1px solid #28394f;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.12s;
+  }
+  .btn:hover { background: #203146; }
+  .btn.primary { background: #143d34; border-color: #278069; color: #b5ffea; }
+  .btn.primary:hover { background: #1a5044; }
+  .btn.active { background: #1b3652; border-color: var(--cyan); color: #fff; }
+  input[type=range] {
+    flex: 1;
+    accent-color: var(--accent);
+    cursor: pointer;
+    min-width: 120px;
+  }
+  select {
+    background: #121c29;
+    border: 1px solid #28394f;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 11.5px;
+    font-family: inherit;
+    width: 100%;
+  }
+  aside {
+    width: 365px;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    padding: 13px 15px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  h1 { margin: 0; font-size: 15px; color: #fff; display: flex; justify-content: space-between; align-items: center; }
+  h1 a { font-size: 11px; color: var(--accent); text-decoration: none; font-weight: 500; }
+  .sub { font-size: 11px; color: var(--muted); line-height: 1.38; margin-top: 2px; }
+  .section { border-top: 1px solid var(--border); padding-top: 9px; display: flex; flex-direction: column; gap: 7px; }
+  .label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  .lensGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .chartCard {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 8px;
+  }
+  .chartTitle { font-size: 10.5px; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+  canvas.chart { width: 100%; height: 68px; display: block; cursor: pointer; }
+  #dropZone {
+    border: 1px dashed #2e4560;
+    border-radius: 7px;
+    padding: 8px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--muted);
+    cursor: pointer;
+    background: rgba(20,32,48,0.4);
+  }
+  #dropZone.over { border-color: var(--accent); background: rgba(56,217,169,0.12); color: var(--text); }
+  #legend { font-size: 10.5px; color: var(--muted); line-height: 1.4; background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  #emptyOverlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(5,8,13,0.88);
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+    padding: 20px;
+    gap: 8px;
+  }
+  #emptyOverlay.hidden { display: none; }
+  @media (max-width: 900px) {
+    body { flex-direction: column; height: auto; min-height: 100vh; overflow-y: auto; }
+    #stage { padding: 8px; }
+    canvas#simCanvas { width: min(94vw, 62vh); height: min(94vw, 62vh); }
+    #transport { width: min(94vw, 62vh); }
+    aside { width: 100%; border-left: none; border-top: 1px solid var(--border); overflow-y: visible; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="canvasWrap">
+    <canvas id="simCanvas" width="768" height="768"></canvas>
+    <div id="biomeOverlay" class="biomeOverlay">
+      <div class="biomeCell">TL · F₀ Sparse Desert<br><span style="opacity:.7">Fast waste flush</span></div>
+      <div class="biomeCell" style="text-align:right">TR · F₀ Rich Reef<br><span style="opacity:.7">Stagnant waste</span></div>
+      <div class="biomeCell" style="display:flex;align-items:flex-end">BL · F₁ Deep Bloom</div>
+      <div class="biomeCell" style="display:flex;align-items:flex-end;justify-content:flex-end">BR · Dual Twilight</div>
+    </div>
+    <div id="hud">
+      <span>Step <b id="hudStep">0</b></span>
+      <span>Frame <b id="hudFrame">0/0</b></span>
+      <span>N=<b id="hudN">0</b> · M=<b id="hudM">0</b></span>
+      <span>H:<b style="color:var(--accent)" id="hudH">100%</b> C:<b style="color:var(--danger)" id="hudC">0%</b></span>
+      <span>s(H/C):<b style="color:var(--warn)" id="hudS">—</b></span>
+    </div>
+    <div id="inspector">Hover or tap canvas to inspect organism traits</div>
+    <div id="zoomBadge">
+      <span id="zoomTxt">1.0×</span>
+      <button id="btnResetZoom">Reset</button>
+    </div>
+    <div id="emptyOverlay">
+      <div style="font-size:15px;color:#fff;font-weight:600">ALife Headless Replay Studio</div>
+      <div id="statusMsg">Searching for saved .alife recordings...</div>
+      <div style="font-size:11px;opacity:.75">Drop a <code>.alife</code> (+ optional <code>.json</code>) file anywhere, or pick from the sidebar.</div>
+    </div>
+  </div>
+
+  <div id="transport">
+    <div class="t-row">
+      <button class="btn primary" id="btnPlay">▶ Play</button>
+      <button class="btn" id="btnPrev" title="Previous Frame (←)">◀</button>
+      <button class="btn" id="btnNext" title="Next Frame (→)">▶</button>
+      <input type="range" id="scrubber" min="0" max="0" value="0" />
+      <span style="font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums" id="timeTxt">t = 0</span>
+    </div>
+    <div class="t-row" style="justify-content:space-between">
+      <div class="t-row" style="gap:4px">
+        <span style="font-size:10.5px;color:var(--muted);margin-right:3px">Speed:</span>
+        <button class="btn spdBtn" data-spd="0.25">0.25×</button>
+        <button class="btn spdBtn" data-spd="0.5">0.5×</button>
+        <button class="btn spdBtn active" data-spd="1">1×</button>
+        <button class="btn spdBtn" data-spd="2">2×</button>
+        <button class="btn spdBtn" data-spd="4">4×</button>
+        <button class="btn spdBtn" data-spd="8">8×</button>
+        <button class="btn spdBtn" data-spd="16">16×</button>
+      </div>
+      <div class="t-row" style="gap:6px">
+        <label style="font-size:11px;color:var(--muted);cursor:pointer"><input type="checkbox" id="chkLoop" checked /> Loop</label>
+        <label style="font-size:11px;color:var(--muted);cursor:pointer"><input type="checkbox" id="chkBiomes" checked /> Biomes</label>
+        <label style="font-size:11px;color:var(--muted);cursor:pointer"><input type="checkbox" id="chkSmooth" checked /> Smooth</label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<aside>
+  <div>
+    <h1>Replay Studio <a href="./index.html">← Live World</a></h1>
+    <div class="sub">Inspect long-horizon headless 512×512 evolutionary runs with live shader lenses, speed control, and synced telemetry.</div>
+  </div>
+
+  <div class="section">
+    <div class="label">Recording</div>
+    <select id="replaySelect"><option value="">— Select saved replay —</option></select>
+    <div id="dropZone">Drop <b>.alife</b> (+ <b>.json</b>) here or click to load local files</div>
+    <input type="file" id="fileInput" multiple accept=".alife,.json" style="display:none" />
+    <div id="metaTxt" style="font-size:10.5px;color:var(--muted);line-height:1.35">No recording loaded.</div>
+  </div>
+
+  <div class="section">
+    <div class="label">View Lens (Live Shader)</div>
+    <div class="lensGrid">
+      <button class="btn lensBtn active" data-lens="0">Ecology &amp; Trophic</button>
+      <button class="btn lensBtn" data-lens="1">Lenia Jet</button>
+      <button class="btn lensBtn" data-lens="2">Shell Armor (s)</button>
+      <button class="btn lensBtn" data-lens="3">Morph (θ_A)</button>
+      <button class="btn lensBtn" data-lens="4">Autotoxic Waste</button>
+      <button class="btn lensBtn" data-lens="5">Sensory Taxis</button>
+    </div>
+    <div id="legend"></div>
+  </div>
+
+  <div class="section">
+    <div class="label">Synced Evolutionary Telemetry (click to seek)</div>
+    <div class="chartCard">
+      <div class="chartTitle"><span>Biomass &amp; Trophic Split</span><span id="ch0Val">—</span></div>
+      <canvas class="chart" id="chartGuild" width="320" height="68"></canvas>
+    </div>
+    <div class="chartCard">
+      <div class="chartTitle"><span>Carnivory (p) vs Neutral &amp; Niche (F₀/F₁)</span><span id="ch1Val">—</span></div>
+      <canvas class="chart" id="chartEvo" width="320" height="68"></canvas>
+    </div>
+    <div class="chartCard">
+      <div class="chartTitle"><span>Shell Armor s(H/C) &amp; Biome Morph θ_A</span><span id="ch2Val">—</span></div>
+      <canvas class="chart" id="chartShell" width="320" height="68"></canvas>
+    </div>
+  </div>
+</aside>
+
+<script>
+(() => {
+  const canvas = document.getElementById('simCanvas');
+  const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: false });
+  if (!gl) {
+    document.getElementById('statusMsg').textContent = 'WebGL2 is required to play replays.';
+    return;
+  }
+
+  // ---- WebGL2 Shader Program (6 scientific lenses on 3x RGBA8 frame planes) ----
+  const VS = `#version 300 es
+  in vec2 aPos;
+  out vec2 vUv;
+  void main() {
+    vUv = aPos * 0.5 + 0.5;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+  }`;
+
+  const FS = `#version 300 es
+  precision highp float;
+  in vec2 vUv;
+  out vec4 outColor;
+  uniform sampler2D uTex0; // (A0, A1, F0, F1)
+  uniform sampler2D uTex1; // (g_pred, g_niche, g_shell, g_theta)
+  uniform sampler2D uTex2; // (W, g_h01, g_seekH, g_seekC)
+  uniform vec2 uPan;
+  uniform float uZoom;
+  uniform int uLens;
+  uniform float uMaxA;
+  uniform float uMaxW;
+
+  vec3 softJet(float t) {
+    t = clamp(t, 0.0, 1.0);
+    float r = clamp(1.5 - abs(4.0 * t - 3.0), 0.0, 1.0);
+    float g = clamp(1.5 - abs(4.0 * t - 2.0), 0.0, 1.0);
+    float b = clamp(1.5 - abs(4.0 * t - 1.0), 0.0, 1.0);
+    vec3 c = vec3(r, g, b);
+    return mix(vec3(0.02, 0.05, 0.14), c, smoothstep(0.0, 0.16, t));
+  }
+
+  vec3 inferno(float t) {
+    t = clamp(t, 0.0, 1.0);
+    vec3 c0 = vec3(0.03, 0.04, 0.10);
+    vec3 c1 = vec3(0.45, 0.09, 0.42);
+    vec3 c2 = vec3(0.92, 0.36, 0.14);
+    vec3 c3 = vec3(0.99, 0.94, 0.58);
+    if (t < 0.33) return mix(c0, c1, t / 0.33);
+    if (t < 0.67) return mix(c1, c2, (t - 0.33) / 0.34);
+    return mix(c2, c3, (t - 0.67) / 0.33);
+  }
+
+  void main() {
+    // Flip Y so y=0 (Top-Left biome) sits at top of screen
+    vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
+    uv = fract((uv - 0.5) / uZoom + 0.5 + uPan);
+
+    vec4 d0 = texture(uTex0, uv);
+    vec4 d1 = texture(uTex1, uv);
+    vec4 d2 = texture(uTex2, uv);
+
+    float a0 = d0.r * uMaxA;
+    float a1 = d0.g * uMaxA;
+    float M = a0 + a1;
+    float f0 = d0.b;
+    float f1 = d0.a;
+
+    float gp = d1.r;
+    float gn = d1.g;
+    float gs = d1.b;
+    float gt = d1.a;
+
+    float W = d2.r * uMaxW;
+    float sH = d2.b * 2.0 - 1.0;
+    float sC = d2.a * 2.0 - 1.0;
+
+    float e0 = 1.0 - exp(-1.25 * a0);
+    float e1 = 1.0 - exp(-1.25 * a1);
+    float eM = 1.0 - exp(-0.95 * M);
+    float mask = smoothstep(0.03, 0.16, M);
+
+    // Subtle ocean + dual plankton background
+    vec3 bg = vec3(0.020, 0.032, 0.055)
+            + f0 * vec3(0.015, 0.095, 0.090)
+            + f1 * vec3(0.065, 0.035, 0.120);
+
+    vec3 col = bg;
+
+    if (uLens == 0) {
+      // Ecology: F0 Herbivore (Emerald) <-> F1 Herbivore (Violet-Cyan) -> Omnivore (Amber) -> Carnivore (Crimson)
+      vec3 herbF0 = vec3(0.14, 0.92, 0.68) * e0 + vec3(0.92, 0.88, 0.32) * e1;
+      vec3 herbF1 = vec3(0.45, 0.62, 1.00) * e0 + vec3(0.86, 0.42, 1.00) * e1;
+      vec3 herb = mix(herbF0, herbF1, smoothstep(0.15, 0.85, gn));
+      vec3 omni = vec3(1.00, 0.68, 0.18) * e0 + vec3(1.00, 0.92, 0.45) * e1;
+      vec3 carn = vec3(1.00, 0.14, 0.36) * e0 + vec3(1.00, 0.48, 0.82) * e1;
+      vec3 body = (gp < 0.42)
+        ? mix(herb, omni, smoothstep(0.12, 0.42, gp))
+        : mix(omni, carn, smoothstep(0.42, 0.72, gp));
+      // Subtle translucent rim & bright core
+      float core = smoothstep(0.65, 1.8, M);
+      body += core * 0.18;
+      col = mix(bg, min(vec3(1.0), bg * 0.35 + body), mask);
+    } else if (uLens == 1) {
+      // Classical Lenia Jet
+      float d = clamp(M * 0.45, 0.0, 1.0);
+      vec3 jet = softJet(d);
+      col = mix(vec3(0.015, 0.025, 0.06) + 0.35 * (bg - vec3(0.02,0.03,0.055)), jet, smoothstep(0.02, 0.14, M));
+    } else if (uLens == 2) {
+      // Symmetric Shell Armor s: ice-blue low-s (penetrating) -> emerald mid -> gold/white high-s (armored)
+      vec3 lowS  = vec3(0.15, 0.55, 1.00);
+      vec3 midS  = vec3(0.18, 0.88, 0.68);
+      vec3 highS = vec3(1.00, 0.90, 0.30);
+      vec3 sCol = (gs < 0.5) ? mix(lowS, midS, gs * 2.0) : mix(midS, highS, (gs - 0.5) * 2.0);
+      sCol *= (0.45 + 0.65 * eM);
+      col = mix(bg * 0.7, sCol, mask);
+    } else if (uLens == 3) {
+      // Morphology theta_A: cyan wide Glider (low g_theta) <-> hot orange compact Dart (high g_theta)
+      vec3 glider = vec3(0.15, 0.82, 1.00);
+      vec3 midM   = vec3(0.75, 0.72, 0.95);
+      vec3 dart   = vec3(1.00, 0.46, 0.12);
+      vec3 mCol = (gt < 0.5) ? mix(glider, midM, gt * 2.0) : mix(midM, dart, (gt - 0.5) * 2.0);
+      mCol *= (0.45 + 0.65 * eM);
+      col = mix(bg * 0.7, mCol, mask);
+    } else if (uLens == 4) {
+      // Autotoxic Waste Field W + white body outlines
+      vec3 wCol = inferno(clamp(W * 1.15, 0.0, 1.0));
+      vec3 bTint = mix(vec3(0.25, 0.95, 0.85), vec3(1.0, 0.3, 0.5), gp);
+      col = mix(wCol, min(vec3(1.0), wCol * 0.45 + bTint * (0.55 + 0.45 * eM)), mask * 0.85);
+    } else {
+      // Sensory Taxis: red = herbivore-seeker (hunter), cyan = carnivore-avoider (evader)
+      vec3 tc = vec3(0.35 + 0.65 * clamp(sH, 0.0, 1.0),
+                     0.35 + 0.55 * clamp(-sC, 0.0, 1.0),
+                     0.45 + 0.55 * clamp(-sC, 0.0, 1.0));
+      tc *= (0.45 + 0.65 * eM);
+      col = mix(bg * 0.7, tc, mask);
+    }
+
+    outColor = vec4(col, 1.0);
+  }`;
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const vbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const locPos = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(locPos);
+  gl.vertexAttribPointer(locPos, 2, gl.FLOAT, false, 0, 0);
+
+  const locs = {
+    t0: gl.getUniformLocation(prog, 'uTex0'),
+    t1: gl.getUniformLocation(prog, 'uTex1'),
+    t2: gl.getUniformLocation(prog, 'uTex2'),
+    pan: gl.getUniformLocation(prog, 'uPan'),
+    zoom: gl.getUniformLocation(prog, 'uZoom'),
+    lens: gl.getUniformLocation(prog, 'uLens'),
+    maxA: gl.getUniformLocation(prog, 'uMaxA'),
+    maxW: gl.getUniformLocation(prog, 'uMaxW'),
+  };
+
+  function makeTex(unit) {
+    const tex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return tex;
+  }
+  const texes = [makeTex(0), makeTex(1), makeTex(2)];
+  gl.uniform1i(locs.t0, 0); gl.uniform1i(locs.t1, 1); gl.uniform1i(locs.t2, 2);
+
+  // ---- Replay State ----
+  let header = null;
+  let fullBuffer = null;   // ArrayBuffer (for fetched files)
+  let localFile = null;    // File handle (for drag-drop / local streaming via slice)
+  let telemetry = null;    // parsed .json
+  let curFrame = 0;
+  let curFramePlanes = null; // {step, t0, t1, t2} cached for inspector & render
+  let playing = false;
+  let speed = 1.0;
+  let lens = 0;
+  let smoothFilter = true;
+  let panX = 0, panY = 0, zoom = 1.0;
+
+  const LEGENDS = [
+    '<span class="dot" style="background:#24ebad"></span>F₀ Herbivore · <span class="dot" style="background:#9d7bff"></span>F₁ Herbivore · <span class="dot" style="background:#ffad2e"></span>Omnivore · <span class="dot" style="background:#ff245c"></span>Carnivore · Teal/Indigo = F₀/F₁ plankton',
+    '<span class="dot" style="background:#1c52ff"></span>Low → <span class="dot" style="background:#29e3d8"></span>Mid → <span class="dot" style="background:#ffdc38"></span>Dense → <span class="dot" style="background:#ff2a2a"></span>Core (Classical Lenia Jet density)',
+    '<span class="dot" style="background:#268cff"></span>Low s (penetrating mouth) · <span class="dot" style="background:#2ee0ad"></span>Mid s · <span class="dot" style="background:#ffe64d"></span>High s (repulsive armor)',
+    '<span class="dot" style="background:#26d1ff"></span>Low θ_A (wide Glider) · <span class="dot" style="background:#bfb8f2"></span>Medusa · <span class="dot" style="background:#ff751f"></span>High θ_A (compact Dart)',
+    '<span class="dot" style="background:#1a0d2e"></span>Clean · <span class="dot" style="background:#eb5c24"></span>Warm waste trail · <span class="dot" style="background:#fcf094"></span>Toxic clump hotspot (W)',
+    '<span class="dot" style="background:#ff5555"></span>Seeks Herbivores (Pursuit) · <span class="dot" style="background:#55e6ff"></span>Avoids Carnivores (Flight)'
+  ];
+  document.getElementById('legend').innerHTML = LEGENDS[0];
+
+  function parseHeader(ab) {
+    const dv = new DataView(ab, 0, 72);
+    const magic = String.fromCharCode(...new Uint8Array(ab, 0, 7));
+    if (magic !== 'ALIFE01') throw new Error('Invalid .alife header magic: ' + magic);
+    return {
+      version: dv.getUint32(8, true),
+      simN: dv.getUint32(12, true),
+      recN: dv.getUint32(16, true),
+      nChannels: dv.getUint32(20, true),
+      nFrames: dv.getUint32(24, true),
+      stride: dv.getUint32(28, true),
+      dt: dv.getFloat32(32, true),
+      maxA: dv.getFloat32(36, true),
+      maxW: dv.getFloat32(40, true),
+      flags: dv.getUint32(44, true),
+    };
+  }
+
+  function frameByteSize(h) {
+    return 4 + h.recN * h.recN * h.nChannels;
+  }
+
+  async function readFrame(idx) {
+    if (!header || header.nFrames === 0) return null;
+    idx = Math.max(0, Math.min(header.nFrames - 1, idx));
+    const fbytes = frameByteSize(header);
+    const offset = 72 + idx * fbytes;
+    let sliceBuf;
+    if (fullBuffer) {
+      if (offset + fbytes > fullBuffer.byteLength) return null;
+      sliceBuf = fullBuffer.slice(offset, offset + fbytes);
+    } else if (localFile) {
+      if (offset + fbytes > localFile.size) return null;
+      sliceBuf = await localFile.slice(offset, offset + fbytes).arrayBuffer();
+    } else {
+      return null;
+    }
+    const step = new DataView(sliceBuf, 0, 4).getUint32(0, true);
+    const pbytes = header.recN * header.recN * 4;
+    return {
+      idx,
+      step,
+      t0: new Uint8Array(sliceBuf, 4, pbytes),
+      t1: new Uint8Array(sliceBuf, 4 + pbytes, pbytes),
+      t2: new Uint8Array(sliceBuf, 4 + 2 * pbytes, pbytes),
+    };
+  }
+
+  function updateFilters() {
+    const f = smoothFilter ? gl.LINEAR : gl.NEAREST;
+    for (let u = 0; u < 3; u++) {
+      gl.activeTexture(gl.TEXTURE0 + u);
+      gl.bindTexture(gl.TEXTURE_2D, texes[u]);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    }
+  }
+
+  function uploadAndDraw(fr) {
+    if (!fr || !header) return;
+    curFramePlanes = fr;
+    const N = header.recN;
+    const planes = [fr.t0, fr.t1, fr.t2];
+    for (let u = 0; u < 3; u++) {
+      gl.activeTexture(gl.TEXTURE0 + u);
+      gl.bindTexture(gl.TEXTURE_2D, texes[u]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, N, N, 0, gl.RGBA, gl.UNSIGNED_BYTE, planes[u]);
+    }
+    drawGL();
+    updateHUD(fr);
+    drawCharts();
+  }
+
+  function drawGL() {
+    if (!header) return;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(locs.pan, panX, panY);
+    gl.uniform1f(locs.zoom, zoom);
+    gl.uniform1i(locs.lens, lens);
+    gl.uniform1f(locs.maxA, header.maxA);
+    gl.uniform1f(locs.maxW, header.maxW);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  function updateHUD(fr) {
+    document.getElementById('hudStep').textContent = fr.step.toLocaleString();
+    document.getElementById('hudFrame').textContent = `${fr.idx + 1}/${header.nFrames}`;
+    document.getElementById('timeTxt').textContent = `t = ${fr.step.toLocaleString()}`;
+    document.getElementById('scrubber').value = fr.idx;
+    if (telemetry && telemetry.frames && telemetry.frames[fr.idx]) {
+      const m = telemetry.frames[fr.idx];
+      document.getElementById('hudN').textContent = m.N;
+      document.getElementById('hudM').textContent = Math.round(m.M).toLocaleString();
+      document.getElementById('hudH').textContent = Math.round(m.fH * 100) + '%';
+      document.getElementById('hudC').textContent = Math.round(m.fC * 100) + '%';
+      const sH = m.sH != null ? m.sH.toFixed(2) : '—';
+      const sC = m.sC != null ? m.sC.toFixed(2) : '—';
+      document.getElementById('hudS').textContent = `${sH}/${sC}`;
+    }
+  }
+
+  function drawChart(canvasId, series, yMin, yMax) {
+    const c = document.getElementById(canvasId);
+    const ctx = c.getContext('2d');
+    const W = c.width, H = c.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0a1019';
+    ctx.fillRect(0, 0, W, H);
+    if (!telemetry || !telemetry.frames || telemetry.frames.length < 2) return;
+    const frs = telemetry.frames;
+    const n = frs.length;
+
+    // Auto-scale if yMax == null
+    let lo = yMin, hi = yMax;
+    if (hi == null) {
+      hi = 1e-6;
+      for (const s of series) {
+        for (let i = 0; i < n; i++) {
+          const v = s.get(frs[i]);
+          if (v != null && v > hi) hi = v;
+        }
+      }
+      hi *= 1.12;
+    }
+
+    // Subtle gridlines
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    for (let g = 1; g <= 3; g++) {
+      const y = H * g / 4;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+    }
+
+    for (const s of series) {
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = s.dashed ? 1.1 : 1.6;
+      ctx.setLineDash(s.dashed ? [3, 3] : []);
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < n; i++) {
+        const v = s.get(frs[i]);
+        if (v == null || Number.isNaN(v)) { started = false; continue; }
+        const x = (i / (n - 1)) * W;
+        const y = H - 3 - ((v - lo) / (hi - lo)) * (H - 6);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Vertical playhead
+    const px = (curFrame / Math.max(1, n - 1)) * W;
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke();
+  }
+
+  function drawCharts() {
+    if (!telemetry || !telemetry.frames || !telemetry.frames.length) return;
+    const f = telemetry.frames[Math.min(curFrame, telemetry.frames.length - 1)];
+    document.getElementById('ch0Val').innerHTML =
+      `<span style="color:#38d9a9">H ${Math.round(f.fH*100)}%</span> · <span style="color:#ff5c7c">C ${Math.round(f.fC*100)}%</span>`;
+    document.getElementById('ch1Val').innerHTML =
+      `<span style="color:#ff5c7c">p=${f.p.toFixed(2)}</span> (<span style="color:#7d92ad">n0=${f.n0.toFixed(2)}</span>)`;
+    document.getElementById('ch2Val').innerHTML =
+      `<span style="color:#ffab40">sH=${f.sH!=null?f.sH.toFixed(2):'—'}</span> <span style="color:#4dd0e1">sC=${f.sC!=null?f.sC.toFixed(2):'—'}</span>`;
+
+    drawChart('chartGuild', [
+      { color: '#38d9a9', get: x => x.fH },
+      { color: '#ffab40', get: x => x.fM },
+      { color: '#ff5c7c', get: x => x.fC },
+    ], 0, 1);
+
+    drawChart('chartEvo', [
+      { color: '#ff5c7c', get: x => x.p },
+      { color: '#7d92ad', get: x => x.n0, dashed: true },
+      { color: '#38d9a9', get: x => x.nTR },
+      { color: '#b97cff', get: x => x.nBL },
+    ], 0, 1);
+
+    drawChart('chartShell', [
+      { color: '#ffab40', get: x => x.sH },
+      { color: '#4dd0e1', get: x => x.sC },
+      { color: '#ff751f', get: x => x.thTL, dashed: true },
+      { color: '#69f0ae', get: x => x.thTR, dashed: true },
+    ], 0, 1);
+  }
+
+  async function seekTo(idx) {
+    if (!header) return;
+    curFrame = Math.max(0, Math.min(header.nFrames - 1, Math.floor(idx)));
+    const fr = await readFrame(curFrame);
+    if (fr) uploadAndDraw(fr);
+  }
+
+  async function loadFromURL(alifeUrl, jsonUrl, displayName) {
+    playing = false;
+    updatePlayBtn();
+    document.getElementById('emptyOverlay').classList.remove('hidden');
+    document.getElementById('statusMsg').textContent = `Loading ${displayName}...`;
+    try {
+      const resp = await fetch(alifeUrl);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      fullBuffer = await resp.arrayBuffer();
+      localFile = null;
+      header = parseHeader(fullBuffer);
+      // Reconcile actual frame count if file still growing or truncated
+      const maxComplete = Math.floor((fullBuffer.byteLength - 72) / frameByteSize(header));
+      if (maxComplete < header.nFrames || header.nFrames === 0) header.nFrames = maxComplete;
+
+      telemetry = null;
+      if (jsonUrl) {
+        try {
+          const jr = await fetch(jsonUrl);
+          if (jr.ok) telemetry = await jr.json();
+        } catch (_) {}
+      }
+      onRecordingReady(displayName);
+    } catch (e) {
+      document.getElementById('statusMsg').textContent = `Failed to load: ${e.message}`;
+    }
+  }
+
+  async function loadFromLocalFiles(files) {
+    let aFile = null, jFile = null;
+    for (const f of files) {
+      if (f.name.endsWith('.alife')) aFile = f;
+      else if (f.name.endsWith('.json')) jFile = f;
+    }
+    if (!aFile) return;
+    playing = false;
+    updatePlayBtn();
+    localFile = aFile;
+    fullBuffer = null;
+    const hdrBuf = await aFile.slice(0, 72).arrayBuffer();
+    header = parseHeader(hdrBuf);
+    const maxComplete = Math.floor((aFile.size - 72) / frameByteSize(header));
+    if (maxComplete < header.nFrames || header.nFrames === 0) header.nFrames = maxComplete;
+    telemetry = jFile ? JSON.parse(await jFile.text()) : null;
+    onRecordingReady(aFile.name);
+  }
+
+  async function onRecordingReady(name) {
+    document.getElementById('emptyOverlay').classList.add('hidden');
+    const sc = document.getElementById('scrubber');
+    sc.max = Math.max(0, header.nFrames - 1);
+    sc.value = 0;
+    const mb = ((72 + header.nFrames * frameByteSize(header)) / (1024 * 1024)).toFixed(1);
+    document.getElementById('metaTxt').innerHTML =
+      `<b>${name}</b><br>World ${header.simN}×${header.simN} (rec ${header.recN}²) · ${header.nFrames} frames · stride ${header.stride} · ${mb} MB`;
+    updateFilters();
+    await seekTo(0);
+    playing = true;
+    updatePlayBtn();
+  }
+
+  // ---- Playback Loop ----
+  let lastTick = performance.now();
+  let accumFrames = 0;
+  let busy = false;
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (!playing || !header || header.nFrames <= 1 || busy) {
+      lastTick = now;
+      return;
+    }
+    const dtSec = Math.min(0.1, (now - lastTick) / 1000);
+    lastTick = now;
+    const baseFPS = 12.0;
+    accumFrames += dtSec * baseFPS * speed;
+    if (accumFrames >= 1.0) {
+      const stepBy = Math.floor(accumFrames);
+      accumFrames -= stepBy;
+      let nxt = curFrame + stepBy;
+      if (nxt >= header.nFrames) {
+        if (document.getElementById('chkLoop').checked) {
+          nxt = nxt % header.nFrames;
+        } else {
+          nxt = header.nFrames - 1;
+          playing = false;
+          updatePlayBtn();
+        }
+      }
+      busy = true;
+      seekTo(nxt).finally(() => { busy = false; });
+    }
+  }
+  requestAnimationFrame(tick);
+
+  function updatePlayBtn() {
+    document.getElementById('btnPlay').textContent = playing ? '⏸ Pause' : '▶ Play';
+  }
+
+  // ---- Controls Wiring ----
+  document.getElementById('btnPlay').onclick = () => { playing = !playing; updatePlayBtn(); };
+  document.getElementById('btnPrev').onclick = () => { playing = false; updatePlayBtn(); seekTo(curFrame - 1); };
+  document.getElementById('btnNext').onclick = () => { playing = false; updatePlayBtn(); seekTo(curFrame + 1); };
+  document.getElementById('scrubber').oninput = (e) => { seekTo(parseInt(e.target.value, 10)); };
+
+  document.querySelectorAll('.spdBtn').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('.spdBtn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      speed = parseFloat(b.dataset.spd);
+    };
+  });
+
+  document.querySelectorAll('.lensBtn').forEach(b => {
+    b.onclick = () => {
+      document.querySelectorAll('.lensBtn').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      lens = parseInt(b.dataset.lens, 10);
+      document.getElementById('legend').innerHTML = LEGENDS[lens];
+      drawGL();
+    };
+  });
+
+  document.getElementById('chkBiomes').onchange = (e) => {
+    document.getElementById('biomeOverlay').classList.toggle('hidden', !e.target.checked);
+  };
+  document.getElementById('chkSmooth').onchange = (e) => {
+    smoothFilter = e.target.checked;
+    updateFilters();
+    drawGL();
+  };
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    if (e.code === 'Space') { e.preventDefault(); playing = !playing; updatePlayBtn(); }
+    else if (e.code === 'ArrowLeft') { playing = false; updatePlayBtn(); seekTo(curFrame - 1); }
+    else if (e.code === 'ArrowRight') { playing = false; updatePlayBtn(); seekTo(curFrame + 1); }
+  });
+
+  // Click charts to seek
+  ['chartGuild', 'chartEvo', 'chartShell'].forEach(id => {
+    document.getElementById(id).addEventListener('click', (e) => {
+      if (!header || header.nFrames <= 1) return;
+      const r = e.target.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      seekTo(Math.round(frac * (header.nFrames - 1)));
+    });
+  });
+
+  // ---- Pan, Zoom (Mouse + Touch Pinch), & Pixel Trait Inspector ----
+  let dragging = false, lastX = 0, lastY = 0;
+  function updateZoomTxt() { document.getElementById('zoomTxt').textContent = zoom.toFixed(1) + '×'; }
+  document.getElementById('btnResetZoom').onclick = () => { panX = 0; panY = 0; zoom = 1.0; updateZoomTxt(); drawGL(); };
+
+  function inspectClientXY(cx, cy) {
+    if (!curFramePlanes || !header) return;
+    const rect = canvas.getBoundingClientRect();
+    const nx = (cx - rect.left) / rect.width;
+    const ny = (cy - rect.top) / rect.height;
+    let u = ((nx - 0.5) / zoom + 0.5 + panX) % 1; if (u < 0) u += 1;
+    let v = ((ny - 0.5) / zoom + 0.5 + panY) % 1; if (v < 0) v += 1;
+    const N = header.recN;
+    const px = Math.min(N - 1, Math.floor(u * N));
+    const py = Math.min(N - 1, Math.floor(v * N));
+    const o = (py * N + px) * 4;
+    const a0 = (curFramePlanes.t0[o] / 255) * header.maxA;
+    const a1 = (curFramePlanes.t0[o+1] / 255) * header.maxA;
+    const f0 = curFramePlanes.t0[o+2] / 255;
+    const f1 = curFramePlanes.t0[o+3] / 255;
+    const M = a0 + a1;
+    const W = (curFramePlanes.t2[o] / 255) * header.maxW;
+    if (M > 0.08) {
+      const gp = curFramePlanes.t1[o] / 255;
+      const gn = curFramePlanes.t1[o+1] / 255;
+      const gs = curFramePlanes.t1[o+2] / 255;
+      const gt = curFramePlanes.t1[o+3] / 255;
+      const th = 1.15 + 1.30 * gt;
+      document.getElementById('inspector').innerHTML =
+        `<b>Body</b> M=${M.toFixed(2)} · p=<b>${gp.toFixed(2)}</b> · niche=<b>${gn.toFixed(2)}</b> · s=<b>${gs.toFixed(2)}</b> · θ_A=<b>${th.toFixed(2)}</b> · W=${W.toFixed(2)}`;
+    } else {
+      document.getElementById('inspector').innerHTML =
+        `Ocean (${px},${py}) · F₀=${f0.toFixed(2)} · F₁=${f1.toFixed(2)} · Waste W=${W.toFixed(2)}`;
+    }
+  }
+
+  canvas.addEventListener('mousedown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.classList.add('dragging'); });
+  window.addEventListener('mouseup', () => { dragging = false; canvas.classList.remove('dragging'); });
+  window.addEventListener('mousemove', (e) => {
+    if (dragging) {
+      const rect = canvas.getBoundingClientRect();
+      panX -= (e.clientX - lastX) / (rect.width * zoom);
+      panY -= (e.clientY - lastY) / (rect.height * zoom);
+      lastX = e.clientX; lastY = e.clientY;
+      drawGL();
+    }
+  });
+  canvas.addEventListener('mousemove', (e) => { if (!dragging) inspectClientXY(e.clientX, e.clientY); });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+    zoom = Math.max(1.0, Math.min(10.0, zoom * factor));
+    updateZoomTxt();
+    drawGL();
+  }, { passive: false });
+
+  // Mobile touch pan & 2-finger pinch-zoom
+  let pinchDist = 0;
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1) {
+      dragging = true; lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+      inspectClientXY(lastX, lastY);
+    } else if (e.touches.length === 2) {
+      dragging = false;
+      pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (e.touches.length === 1 && dragging) {
+      const rect = canvas.getBoundingClientRect();
+      panX -= (e.touches[0].clientX - lastX) / (rect.width * zoom);
+      panY -= (e.touches[0].clientY - lastY) / (rect.height * zoom);
+      lastX = e.touches[0].clientX; lastY = e.touches[0].clientY;
+      drawGL();
+    } else if (e.touches.length === 2) {
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      if (pinchDist > 1) {
+        zoom = Math.max(1.0, Math.min(10.0, zoom * (d / pinchDist)));
+        pinchDist = d;
+        updateZoomTxt();
+        drawGL();
+      }
+    }
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => { dragging = false; pinchDist = 0; });
+
+  // ---- Drag & Drop + File Picker ----
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  dropZone.onclick = () => fileInput.click();
+  fileInput.onchange = (e) => loadFromLocalFiles(e.target.files);
+  ['dragenter', 'dragover'].forEach(ev => window.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => window.addEventListener(ev, (e) => { e.preventDefault(); dropZone.classList.remove('over'); }));
+  window.addEventListener('drop', (e) => { if (e.dataTransfer && e.dataTransfer.files.length) loadFromLocalFiles(e.dataTransfer.files); });
+
+  // ---- Auto-Discover Saved Replays ----
+  const sel = document.getElementById('replaySelect');
+  sel.onchange = () => {
+    const opt = sel.selectedOptions[0];
+    if (opt && opt.value) loadFromURL(opt.value, opt.dataset.json || null, opt.textContent);
+  };
+
+  async function initDiscovery() {
+    const params = new URLSearchParams(location.search);
+    if (params.get('file')) {
+      const f = params.get('file');
+      const j = params.get('json') || f.replace(/\.alife$/, '.json');
+      await loadFromURL(f, j, f.split('/').pop());
+      return;
+    }
+    // 1. Try local serve.py /api/replays
+    try {
+      const r = await fetch('/api/replays');
+      if (r.ok) {
+        const data = await r.json();
+        if (data.replays && data.replays.length) {
+          for (const item of data.replays) {
+            const opt = document.createElement('option');
+            opt.value = item.alife;
+            if (item.json) opt.dataset.json = item.json;
+            opt.textContent = `${item.name} (${(item.bytes / 1048576).toFixed(1)} MB)`;
+            sel.appendChild(opt);
+          }
+          sel.selectedIndex = 1;
+          sel.onchange();
+          return;
+        }
+      }
+    } catch (_) {}
+    // 2. Fallback for static GitHub Pages manifest
+    try {
+      const r = await fetch('./replays/manifest.json');
+      if (r.ok) {
+        const data = await r.json();
+        if (data.replays && data.replays.length) {
+          for (const item of data.replays) {
+            const opt = document.createElement('option');
+            opt.value = item.alife;
+            if (item.json) opt.dataset.json = item.json;
+            opt.textContent = item.label || item.name;
+            sel.appendChild(opt);
+          }
+          sel.selectedIndex = 1;
+          sel.onchange();
+          return;
+        }
+      }
+    } catch (_) {}
+    document.getElementById('statusMsg').textContent = 'No saved .alife replays found yet — run exp12 or drop a .alife file.';
+  }
+  initDiscovery();
+})();
+</script>
+</body>
+</html>

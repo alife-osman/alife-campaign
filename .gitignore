@@ -6,14 +6,17 @@
 *.o
 *.dSYM/
 
-# Raw uncompressed PPM frames (PNGs are kept)
+# Raw uncompressed PPM frames and large local .alife recordings (PNGs & small web demos are kept)
 results/*.ppm
+results/*.alife
 
 # Local cluster sync & private scratch notes
 /upload.sh
 /NOTE_FOR_CLAUDE*.md
 
 # OS & editor clutter
+__pycache__/
+*.pyc
 .DS_Store
 *.swp
 *~
