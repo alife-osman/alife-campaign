@@ -294,7 +294,7 @@
       <div class="t-row" style="gap:6px">
         <label style="font-size:11px;color:var(--muted);cursor:pointer"><input type="checkbox" id="chkLoop" checked /> Loop</label>
         <label style="font-size:11px;color:var(--muted);cursor:pointer"><input type="checkbox" id="chkBiomes" checked /> Biomes</label>
-        <label style="font-size:11px;color:var(--muted);cursor:pointer"><input type="checkbox" id="chkSmooth" checked /> Smooth</label>
+        <label style="font-size:11px;color:var(--muted);cursor:pointer"><input type="checkbox" id="chkSmooth" checked /> Crisp Cubic</label>
       </div>
     </div>
   </div>
@@ -374,6 +374,39 @@
   uniform int uLens;
   uniform float uMaxA;
   uniform float uMaxW;
+  uniform float uTexN;
+  uniform int uCubic;
+
+  vec4 cubicWeights(float f) {
+    float f2 = f * f, f3 = f2 * f;
+    return vec4(
+      -0.5*f3 + f2 - 0.5*f,
+       1.5*f3 - 2.5*f2 + 1.0,
+      -1.5*f3 + 2.0*f2 + 0.5*f,
+       0.5*f3 - 0.5*f2
+    );
+  }
+
+  vec4 sampleBicubic(sampler2D tex, vec2 uv, float N) {
+    vec2 p = uv * N - 0.5;
+    vec2 fp = fract(p);
+    vec2 ip = floor(p);
+    vec4 wx = cubicWeights(fp.x);
+    vec4 wy = cubicWeights(fp.y);
+    float invN = 1.0 / N;
+    vec4 sum = vec4(0.0);
+    for (int j = -1; j <= 2; j++) {
+      vec4 row = vec4(0.0);
+      float y = (ip.y + float(j) + 0.5) * invN;
+      row += wx.x * texture(tex, vec2((ip.x - 1.0 + 0.5) * invN, y));
+      row += wx.y * texture(tex, vec2((ip.x + 0.0 + 0.5) * invN, y));
+      row += wx.z * texture(tex, vec2((ip.x + 1.0 + 0.5) * invN, y));
+      row += wx.w * texture(tex, vec2((ip.x + 2.0 + 0.5) * invN, y));
+      float wyj = (j == -1) ? wy.x : ((j == 0) ? wy.y : ((j == 1) ? wy.z : wy.w));
+      sum += wyj * row;
+    }
+    return clamp(sum, 0.0, 1.0);
+  }
 
   vec3 softJet(float t) {
     t = clamp(t, 0.0, 1.0);
@@ -400,9 +433,9 @@
     vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
     uv = fract((uv - 0.5) / uZoom + 0.5 + uPan);
 
-    vec4 d0 = texture(uTex0, uv);
+    vec4 d0 = (uCubic == 1) ? sampleBicubic(uTex0, uv, uTexN) : texture(uTex0, uv);
     vec4 d1 = texture(uTex1, uv);
-    vec4 d2 = texture(uTex2, uv);
+    vec4 d2 = (uCubic == 1) ? vec4(sampleBicubic(uTex2, uv, uTexN).r, texture(uTex2, uv).gba) : texture(uTex2, uv);
 
     float a0 = d0.r * uMaxA;
     float a1 = d0.g * uMaxA;
@@ -512,6 +545,8 @@
     lens: gl.getUniformLocation(prog, 'uLens'),
     maxA: gl.getUniformLocation(prog, 'uMaxA'),
     maxW: gl.getUniformLocation(prog, 'uMaxW'),
+    texN: gl.getUniformLocation(prog, 'uTexN'),
+    cubic: gl.getUniformLocation(prog, 'uCubic'),
   };
 
   function makeTex(unit) {
@@ -599,13 +634,19 @@
   }
 
   function updateFilters() {
-    const f = smoothFilter ? gl.LINEAR : gl.NEAREST;
-    for (let u = 0; u < 3; u++) {
-      gl.activeTexture(gl.TEXTURE0 + u);
-      gl.bindTexture(gl.TEXTURE_2D, texes[u]);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
-    }
+    // Use NEAREST on tex0/tex2 when Crisp Cubic does exact 16-tap Catmull-Rom in shader;
+    // keep LINEAR on tex1 (gene channels) for smooth color transitions without cubic ringing.
+    const f0 = gl.NEAREST;
+    const f1 = smoothFilter ? gl.LINEAR : gl.NEAREST;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texes[0]);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smoothFilter ? f0 : gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, smoothFilter ? f0 : gl.NEAREST);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texes[1]);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f1);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texes[2]);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f1);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f1);
   }
 
   function uploadAndDraw(fr) {
@@ -631,6 +672,8 @@
     gl.uniform1i(locs.lens, lens);
     gl.uniform1f(locs.maxA, header.maxA);
     gl.uniform1f(locs.maxW, header.maxW);
+    gl.uniform1f(locs.texN, header.recN);
+    gl.uniform1i(locs.cubic, smoothFilter ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -825,7 +868,7 @@
     }
     const dtSec = Math.min(0.1, (now - lastTick) / 1000);
     lastTick = now;
-    const baseFPS = 12.0;
+    const baseFPS = (header.stride <= 10) ? 24.0 : 12.0;
     accumFrames += dtSec * baseFPS * speed;
     if (accumFrames >= 1.0) {
       const stepBy = Math.floor(accumFrames);
