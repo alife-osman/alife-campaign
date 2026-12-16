@@ -34,12 +34,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if not os.path.isdir(base_dir):
                     continue
                 for fname in sorted(os.listdir(base_dir)):
-                    if not fname.endswith(".alife"):
+                    if not (fname.endswith(".alife") or fname.endswith(".alife.gz")):
                         continue
                     fpath = os.path.join(base_dir, fname)
                     if not os.path.isfile(fpath):
                         continue
-                    stem = fname[:-6]
+                    stem = fname[:-9] if fname.endswith(".alife.gz") else fname[:-6]
                     json_name = stem + ".json"
                     has_json = os.path.isfile(os.path.join(base_dir, json_name))
                     items.append({

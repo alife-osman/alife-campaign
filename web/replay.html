@@ -310,7 +310,7 @@
     <div class="label">Recording</div>
     <select id="replaySelect"><option value="">— Select saved replay —</option></select>
     <div id="dropZone">Drop <b>.alife</b> (+ <b>.json</b>) here or click to load local files</div>
-    <input type="file" id="fileInput" multiple accept=".alife,.json" style="display:none" />
+    <input type="file" id="fileInput" multiple accept=".alife,.gz,.json" style="display:none" />
     <div id="metaTxt" style="font-size:10.5px;color:var(--muted);line-height:1.35">No recording loaded.</div>
   </div>
 
@@ -353,6 +353,20 @@
     return;
   }
 
+  // Match canvas backing buffer to native Retina HiDPI (same razor-sharp setup as web/index.html!)
+  function syncCanvasSize() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(512, Math.round(rect.width * dpr));
+    const h = Math.max(512, Math.round(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+  syncCanvasSize();
+  window.addEventListener('resize', () => { syncCanvasSize(); drawGL(); });
+
   // ---- WebGL2 Shader Program (6 scientific lenses on 3x RGBA8 frame planes) ----
   const VS = `#version 300 es
   in vec2 aPos;
@@ -387,12 +401,22 @@
     );
   }
 
-  vec4 sampleBicubic(sampler2D tex, vec2 uv, float N) {
+  vec4 bsplineWeights(float f) {
+    float f2 = f * f, f3 = f2 * f;
+    return vec4(
+      (1.0 - 3.0*f + 3.0*f2 - f3) / 6.0,
+      (4.0 - 6.0*f2 + 3.0*f3) / 6.0,
+      (1.0 + 3.0*f + 3.0*f2 - 3.0*f3) / 6.0,
+      f3 / 6.0
+    );
+  }
+
+  vec4 sampleBicubic(sampler2D tex, vec2 uv, float N, bool bspline) {
     vec2 p = uv * N - 0.5;
     vec2 fp = fract(p);
     vec2 ip = floor(p);
-    vec4 wx = cubicWeights(fp.x);
-    vec4 wy = cubicWeights(fp.y);
+    vec4 wx = bspline ? bsplineWeights(fp.x) : cubicWeights(fp.x);
+    vec4 wy = bspline ? bsplineWeights(fp.y) : cubicWeights(fp.y);
     float invN = 1.0 / N;
     vec4 sum = vec4(0.0);
     for (int j = -1; j <= 2; j++) {
@@ -408,18 +432,50 @@
     return clamp(sum, 0.0, 1.0);
   }
 
-  vec3 softJet(float t) {
-    t = clamp(t, 0.0, 1.0);
-    float r = clamp(1.5 - abs(4.0 * t - 3.0), 0.0, 1.0);
-    float g = clamp(1.5 - abs(4.0 * t - 2.0), 0.0, 1.0);
-    float b = clamp(1.5 - abs(4.0 * t - 1.0), 0.0, 1.0);
-    vec3 c = vec3(r, g, b);
-    return mix(vec3(0.02, 0.05, 0.14), c, smoothstep(0.0, 0.16, t));
+  // Mass-weighted 2x2 gene sampling (eliminates muddy edge fringes from empty-ocean default values!)
+  vec4 sampleGeneMW(sampler2D massTex, sampler2D geneTex, vec2 uv, float N) {
+    vec2 p = uv * N - 0.5;
+    vec2 fp = fract(p);
+    vec2 ip = floor(p);
+    float invN = 1.0 / N;
+    vec2 u00 = (ip + vec2(0.5, 0.5)) * invN;
+    vec2 u10 = (ip + vec2(1.5, 0.5)) * invN;
+    vec2 u01 = (ip + vec2(0.5, 1.5)) * invN;
+    vec2 u11 = (ip + vec2(1.5, 1.5)) * invN;
+    vec4 m00 = texture(massTex, u00), m10 = texture(massTex, u10);
+    vec4 m01 = texture(massTex, u01), m11 = texture(massTex, u11);
+    float w00 = (1.0 - fp.x) * (1.0 - fp.y) * max(m00.r + m00.g, 1e-4);
+    float w10 = fp.x * (1.0 - fp.y) * max(m10.r + m10.g, 1e-4);
+    float w01 = (1.0 - fp.x) * fp.y * max(m01.r + m01.g, 1e-4);
+    float w11 = fp.x * fp.y * max(m11.r + m11.g, 1e-4);
+    float wsum = w00 + w10 + w01 + w11;
+    return (w00 * texture(geneTex, u00) + w10 * texture(geneTex, u10) +
+            w01 * texture(geneTex, u01) + w11 * texture(geneTex, u11)) / wsum;
+  }
+
+  // Exact translucent HDR bioluminescent ramp from web/index.html (zero harsh cutouts!)
+  vec3 bioRamp(float a, vec3 deepC, vec3 midC, vec3 coreC) {
+    float t = 1.0 - exp(-1.18 * max(a, 0.0));
+    float contour = 1.0 + 0.06 * sin(a * 8.5) * smoothstep(0.15, 0.65, a) * (1.0 - t * 0.5);
+    vec3 c1 = mix(deepC, midC, smoothstep(0.0, 0.55, t));
+    vec3 c2 = mix(c1, coreC, smoothstep(0.48, 0.96, t));
+    return c2 * (t * 1.38) * contour;
+  }
+
+  // Exact softened MATLAB 'jet' Lenia colormap from web/index.html
+  vec3 leniaSpectral(float m) {
+    float t = clamp(1.0 - exp(-0.92 * max(m, 0.0)), 0.0, 1.0);
+    float tj = clamp(t * 0.96, 0.0, 0.90);
+    float r = clamp(1.5 - abs(4.0 * tj - 3.0), 0.0, 1.0) * 0.93;
+    float g = clamp(1.5 - abs(4.0 * tj - 2.0), 0.0, 1.0);
+    float b = clamp(1.5 - abs(4.0 * tj - 1.0), 0.0, 1.0);
+    float alpha = smoothstep(0.008, 0.10, m);
+    return vec3(r, g, b) * alpha;
   }
 
   vec3 inferno(float t) {
     t = clamp(t, 0.0, 1.0);
-    vec3 c0 = vec3(0.03, 0.04, 0.10);
+    vec3 c0 = vec3(0.02, 0.03, 0.08);
     vec3 c1 = vec3(0.45, 0.09, 0.42);
     vec3 c2 = vec3(0.92, 0.36, 0.14);
     vec3 c3 = vec3(0.99, 0.94, 0.58);
@@ -433,87 +489,92 @@
     vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
     uv = fract((uv - 0.5) / uZoom + 0.5 + uPan);
 
-    vec4 d0 = (uCubic == 1) ? sampleBicubic(uTex0, uv, uTexN) : texture(uTex0, uv);
-    vec4 d1 = texture(uTex1, uv);
-    vec4 d2 = (uCubic == 1) ? vec4(sampleBicubic(uTex2, uv, uTexN).r, texture(uTex2, uv).gba) : texture(uTex2, uv);
+    vec4 d0m = (uCubic == 1) ? sampleBicubic(uTex0, uv, uTexN, false) : texture(uTex0, uv);
+    vec4 d0f = (uCubic == 1) ? sampleBicubic(uTex0, uv, uTexN, true)  : d0m;
+    vec4 d1  = (uCubic == 1) ? sampleGeneMW(uTex0, uTex1, uv, uTexN)  : texture(uTex1, uv);
+    vec4 d2g = (uCubic == 1) ? sampleGeneMW(uTex0, uTex2, uv, uTexN)  : texture(uTex2, uv);
+    float wRaw = (uCubic == 1) ? sampleBicubic(uTex2, uv, uTexN, true).r : texture(uTex2, uv).r;
 
-    float a0 = d0.r * uMaxA;
-    float a1 = d0.g * uMaxA;
+    float a0 = d0m.r * uMaxA;
+    float a1 = d0m.g * uMaxA;
     float M = a0 + a1;
-    float f0 = d0.b;
-    float f1 = d0.a;
+    float f0 = pow(clamp(d0f.b, 0.0, 1.0), 1.25);
+    float f1 = pow(clamp(d0f.a, 0.0, 1.0), 1.25);
 
     float gp = d1.r;
     float gn = d1.g;
     float gs = d1.b;
     float gt = d1.a;
 
-    float W = d2.r * uMaxW;
-    float sH = d2.b * 2.0 - 1.0;
-    float sC = d2.a * 2.0 - 1.0;
+    float W = wRaw * uMaxW;
+    float sH = d2g.b * 2.0 - 1.0;
+    float sC = d2g.a * 2.0 - 1.0;
 
-    float e0 = 1.0 - exp(-1.25 * a0);
-    float e1 = 1.0 - exp(-1.25 * a1);
-    float eM = 1.0 - exp(-0.95 * M);
-    float mask = smoothstep(0.03, 0.16, M);
+    // Translucent deep ocean + dual plankton background (matching web/index.html)
+    vec3 bg = vec3(0.014, 0.020, 0.032)
+            + f0 * vec3(0.012, 0.130, 0.115)
+            + f1 * vec3(0.082, 0.035, 0.145);
 
-    // Subtle ocean + dual plankton background
-    vec3 bg = vec3(0.020, 0.032, 0.055)
-            + f0 * vec3(0.015, 0.095, 0.090)
-            + f1 * vec3(0.065, 0.035, 0.120);
-
+    vec3 bio = vec3(0.0);
     vec3 col = bg;
 
     if (uLens == 0) {
-      // Ecology: F0 Herbivore (Emerald) <-> F1 Herbivore (Violet-Cyan) -> Omnivore (Amber) -> Carnivore (Crimson)
-      vec3 herbF0 = vec3(0.14, 0.92, 0.68) * e0 + vec3(0.92, 0.88, 0.32) * e1;
-      vec3 herbF1 = vec3(0.45, 0.62, 1.00) * e0 + vec3(0.86, 0.42, 1.00) * e1;
-      vec3 herb = mix(herbF0, herbF1, smoothstep(0.15, 0.85, gn));
-      vec3 omni = vec3(1.00, 0.68, 0.18) * e0 + vec3(1.00, 0.92, 0.45) * e1;
-      vec3 carn = vec3(1.00, 0.14, 0.36) * e0 + vec3(1.00, 0.48, 0.82) * e1;
-      vec3 body = (gp < 0.42)
-        ? mix(herb, omni, smoothstep(0.12, 0.42, gp))
-        : mix(omni, carn, smoothstep(0.42, 0.72, gp));
-      // Subtle translucent rim & bright core
-      float core = smoothstep(0.65, 1.8, M);
-      body += core * 0.18;
-      col = mix(bg, min(vec3(1.0), bg * 0.35 + body), mask);
+      // Exact web/index.html bioRamp translucent guild coloring (F0 Emerald <-> F1 Violet -> Amber -> Crimson)
+      float wn = smoothstep(0.15, 0.85, gn);
+      vec3 hCapDeep  = mix(vec3(0.04, 0.36, 0.28), vec3(0.18, 0.22, 0.56), wn);
+      vec3 hCapMid   = mix(vec3(0.10, 0.98, 0.72), vec3(0.48, 0.62, 1.15), wn);
+      vec3 hCapCore  = mix(vec3(0.76, 1.25, 1.06), vec3(0.84, 0.90, 1.28), wn);
+      vec3 hCoreDeep = mix(vec3(0.46, 0.30, 0.02), vec3(0.38, 0.08, 0.52), wn);
+      vec3 hCoreMid  = mix(vec3(1.14, 0.84, 0.10), vec3(0.96, 0.38, 1.18), wn);
+      vec3 hCoreHi   = mix(vec3(1.26, 1.12, 0.62), vec3(1.22, 0.84, 1.28), wn);
+
+      float wp = smoothstep(0.10, 0.68, gp);
+      vec3 capDeep  = mix(hCapDeep,  vec3(0.54, 0.04, 0.16), wp);
+      vec3 capMid   = mix(hCapMid,   vec3(1.18, 0.16, 0.38), wp);
+      vec3 capCore  = mix(hCapCore,  vec3(1.26, 0.74, 0.88), wp);
+      vec3 coreDeep = mix(hCoreDeep, vec3(0.36, 0.05, 0.44), wp);
+      vec3 coreMid  = mix(hCoreMid,  vec3(1.06, 0.24, 1.12), wp);
+      vec3 coreHi   = mix(hCoreHi,   vec3(1.24, 0.84, 1.26), wp);
+
+      bio = bioRamp(a0, capDeep, capMid, capCore)
+          + bioRamp(a1, coreDeep, coreMid, coreHi)
+          + vec3(0.28, 0.30, 0.32) * (1.0 - exp(-1.5 * a0 * a1));
+      col = bg + bio;
     } else if (uLens == 1) {
-      // Classical Lenia Jet
-      float d = clamp(M * 0.45, 0.0, 1.0);
-      vec3 jet = softJet(d);
-      col = mix(vec3(0.015, 0.025, 0.06) + 0.35 * (bg - vec3(0.02,0.03,0.055)), jet, smoothstep(0.02, 0.14, M));
+      // Exact Classical Lenia MATLAB 'jet' colormap from web/index.html
+      col = vec3(0.012, 0.018, 0.036) + 0.35 * (bg - vec3(0.014, 0.020, 0.032)) + leniaSpectral(M);
     } else if (uLens == 2) {
-      // Symmetric Shell Armor s: ice-blue low-s (penetrating) -> emerald mid -> gold/white high-s (armored)
-      vec3 lowS  = vec3(0.15, 0.55, 1.00);
-      vec3 midS  = vec3(0.18, 0.88, 0.68);
-      vec3 highS = vec3(1.00, 0.90, 0.30);
-      vec3 sCol = (gs < 0.5) ? mix(lowS, midS, gs * 2.0) : mix(midS, highS, (gs - 0.5) * 2.0);
-      sCol *= (0.45 + 0.65 * eM);
-      col = mix(bg * 0.7, sCol, mask);
+      // Symmetric Shell Armor s: ice-blue low-s -> emerald mid -> luminous gold high-s
+      vec3 deepC = (gs < 0.5) ? mix(vec3(0.04, 0.18, 0.46), vec3(0.04, 0.36, 0.28), gs * 2.0)
+                              : mix(vec3(0.04, 0.36, 0.28), vec3(0.48, 0.34, 0.04), (gs - 0.5) * 2.0);
+      vec3 midC  = (gs < 0.5) ? mix(vec3(0.16, 0.58, 1.15), vec3(0.16, 0.96, 0.72), gs * 2.0)
+                              : mix(vec3(0.16, 0.96, 0.72), vec3(1.18, 0.94, 0.22), (gs - 0.5) * 2.0);
+      vec3 coreC = vec3(0.92, 0.98, 1.15);
+      col = bg * 0.75 + bioRamp(M * 0.85, deepC, midC, coreC);
     } else if (uLens == 3) {
-      // Morphology theta_A: cyan wide Glider (low g_theta) <-> hot orange compact Dart (high g_theta)
-      vec3 glider = vec3(0.15, 0.82, 1.00);
-      vec3 midM   = vec3(0.75, 0.72, 0.95);
-      vec3 dart   = vec3(1.00, 0.46, 0.12);
-      vec3 mCol = (gt < 0.5) ? mix(glider, midM, gt * 2.0) : mix(midM, dart, (gt - 0.5) * 2.0);
-      mCol *= (0.45 + 0.65 * eM);
-      col = mix(bg * 0.7, mCol, mask);
+      // Morphology theta_A: cyan wide Glider <-> violet Medusa <-> hot orange compact Dart
+      vec3 deepC = (gt < 0.5) ? mix(vec3(0.04, 0.28, 0.44), vec3(0.24, 0.20, 0.46), gt * 2.0)
+                              : mix(vec3(0.24, 0.20, 0.46), vec3(0.50, 0.18, 0.04), (gt - 0.5) * 2.0);
+      vec3 midC  = (gt < 0.5) ? mix(vec3(0.14, 0.88, 1.15), vec3(0.74, 0.68, 1.08), gt * 2.0)
+                              : mix(vec3(0.74, 0.68, 1.08), vec3(1.18, 0.48, 0.12), (gt - 0.5) * 2.0);
+      vec3 coreC = vec3(1.18, 0.96, 0.76);
+      col = bg * 0.75 + bioRamp(M * 0.85, deepC, midC, coreC);
     } else if (uLens == 4) {
-      // Autotoxic Waste Field W + white body outlines
+      // Autotoxic Waste Field W + translucent body glow
       vec3 wCol = inferno(clamp(W * 1.15, 0.0, 1.0));
-      vec3 bTint = mix(vec3(0.25, 0.95, 0.85), vec3(1.0, 0.3, 0.5), gp);
-      col = mix(wCol, min(vec3(1.0), wCol * 0.45 + bTint * (0.55 + 0.45 * eM)), mask * 0.85);
+      vec3 bMid = mix(vec3(0.22, 1.00, 0.88), vec3(1.15, 0.26, 0.52), smoothstep(0.15, 0.65, gp));
+      col = wCol + bioRamp(M * 0.8, bMid * 0.35, bMid, vec3(1.15, 1.15, 1.15)) * 0.82;
     } else {
-      // Sensory Taxis: red = herbivore-seeker (hunter), cyan = carnivore-avoider (evader)
-      vec3 tc = vec3(0.35 + 0.65 * clamp(sH, 0.0, 1.0),
-                     0.35 + 0.55 * clamp(-sC, 0.0, 1.0),
-                     0.45 + 0.55 * clamp(-sC, 0.0, 1.0));
-      tc *= (0.45 + 0.65 * eM);
-      col = mix(bg * 0.7, tc, mask);
+      // Sensory Taxis: red = herbivore-seeker (pursuit), cyan = carnivore-avoider (evasion)
+      vec3 midC = vec3(0.32 + 0.85 * clamp(sH, 0.0, 1.0),
+                       0.32 + 0.72 * clamp(-sC, 0.0, 1.0),
+                       0.45 + 0.72 * clamp(-sC, 0.0, 1.0));
+      col = bg * 0.75 + bioRamp(M * 0.85, midC * 0.35, midC, vec3(1.15));
     }
 
-    outColor = vec4(col, 1.0);
+    // Soft HDR filmic tone-map (matching web/index.html crisp glass sheen!)
+    col = col / (1.0 + 0.22 * col);
+    outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   }`;
 
   function compile(type, src) {
@@ -634,19 +695,14 @@
   }
 
   function updateFilters() {
-    // Use NEAREST on tex0/tex2 when Crisp Cubic does exact 16-tap Catmull-Rom in shader;
-    // keep LINEAR on tex1 (gene channels) for smooth color transitions without cubic ringing.
-    const f0 = gl.NEAREST;
-    const f1 = smoothFilter ? gl.LINEAR : gl.NEAREST;
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texes[0]);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smoothFilter ? f0 : gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, smoothFilter ? f0 : gl.NEAREST);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texes[1]);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f1);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f1);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texes[2]);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f1);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f1);
+    // Always use NEAREST on all 3 textures: Crisp Cubic performs exact Catmull-Rom & mass-weighted
+    // gene lookup in GLSL (zero muddy edge bleeding!), while Pixel Sharp renders razor-sharp texels.
+    for (let u = 0; u < 3; u++) {
+      gl.activeTexture(gl.TEXTURE0 + u);
+      gl.bindTexture(gl.TEXTURE_2D, texes[u]);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    }
   }
 
   function uploadAndDraw(fr) {
@@ -789,6 +845,16 @@
     if (fr) uploadAndDraw(fr);
   }
 
+  async function maybeGunzipBuffer(ab, urlOrName) {
+    const bytes = new Uint8Array(ab, 0, Math.min(2, ab.byteLength));
+    const isGz = urlOrName.endsWith('.gz') || (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b);
+    if (!isGz) return ab;
+    if (typeof DecompressionStream === 'undefined') throw new Error('Browser lacks gzip DecompressionStream');
+    const ds = new DecompressionStream('gzip');
+    const stream = new Blob([ab]).stream().pipeThrough(ds);
+    return await new Response(stream).arrayBuffer();
+  }
+
   async function loadFromURL(alifeUrl, jsonUrl, displayName) {
     playing = false;
     updatePlayBtn();
@@ -797,7 +863,8 @@
     try {
       const resp = await fetch(alifeUrl);
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      fullBuffer = await resp.arrayBuffer();
+      const rawBuf = await resp.arrayBuffer();
+      fullBuffer = await maybeGunzipBuffer(rawBuf, alifeUrl);
       localFile = null;
       header = parseHeader(fullBuffer);
       // Reconcile actual frame count if file still growing or truncated
@@ -820,7 +887,7 @@
   async function loadFromLocalFiles(files) {
     let aFile = null, jFile = null;
     for (const f of files) {
-      if (f.name.endsWith('.alife')) aFile = f;
+      if (f.name.endsWith('.alife') || f.name.endsWith('.alife.gz')) aFile = f;
       else if (f.name.endsWith('.json')) jFile = f;
     }
     if (!aFile && jFile && header) {
@@ -832,12 +899,20 @@
     if (!aFile) return;
     playing = false;
     updatePlayBtn();
-    localFile = aFile;
-    fullBuffer = null;
-    const hdrBuf = await aFile.slice(0, 72).arrayBuffer();
-    header = parseHeader(hdrBuf);
-    const maxComplete = Math.floor((aFile.size - 72) / frameByteSize(header));
-    if (maxComplete < header.nFrames || header.nFrames === 0) header.nFrames = maxComplete;
+    if (aFile.name.endsWith('.gz')) {
+      localFile = null;
+      fullBuffer = await maybeGunzipBuffer(await aFile.arrayBuffer(), aFile.name);
+      header = parseHeader(fullBuffer);
+      const maxComplete = Math.floor((fullBuffer.byteLength - 72) / frameByteSize(header));
+      if (maxComplete < header.nFrames || header.nFrames === 0) header.nFrames = maxComplete;
+    } else {
+      localFile = aFile;
+      fullBuffer = null;
+      const hdrBuf = await aFile.slice(0, 72).arrayBuffer();
+      header = parseHeader(hdrBuf);
+      const maxComplete = Math.floor((aFile.size - 72) / frameByteSize(header));
+      if (maxComplete < header.nFrames || header.nFrames === 0) header.nFrames = maxComplete;
+    }
     telemetry = jFile ? JSON.parse(await jFile.text()) : null;
     onRecordingReady(aFile.name);
   }
@@ -851,6 +926,7 @@
     document.getElementById('metaTxt').innerHTML =
       `<b>${name}</b><br>World ${header.simN}×${header.simN} (rec ${header.recN}²) · ${header.nFrames} frames · stride ${header.stride} · ${mb} MB`;
     updateFilters();
+    syncCanvasSize();
     await seekTo(0);
     playing = true;
     updatePlayBtn();
