@@ -203,22 +203,27 @@ static void compute_sobel_grad(const float *f, float *gx, float *gy, int N) {
     }
 }
 
-static inline void box_weights_1d(float p, float s, int *j0, float w[5], int *count) {
-    int c = (int)floorf(p + 0.5f);
+static inline void box_weights_1d(int x, float dx, float s, int *j0, float w[5], int *count) {
+    int dc = (int)floorf(dx + 0.5f);
     int r = (int)ceilf(s + 0.5f);
     if (r > 2) r = 2;
-    *j0 = c - r;
+    *j0 = x + dc - r;
     int n = 2 * r + 1;
     *count = n;
-    float lo = p - s;
-    float hi = p + s;
+    float frac = dx - (float)dc;
+    float lo = frac - s;
+    float hi = frac + s;
     float inv_w = 1.0f / (2.0f * s);
+    float wsum = 0.0f;
     for (int k = 0; k < n; k++) {
-        int j = c - r + k;
-        float a = (float)j - 0.5f;
-        float b = (float)j + 0.5f;
-        float ov = fminf(hi, b) - fmaxf(lo, a);
+        float off = (float)(k - r);
+        float ov = fminf(hi, off + 0.5f) - fmaxf(lo, off - 0.5f);
         w[k] = ov > 0.0f ? ov * inv_w : 0.0f;
+        wsum += w[k];
+    }
+    if (wsum > 0.0f) {
+        float inv_s = 1.0f / wsum;
+        for (int k = 0; k < n; k++) w[k] *= inv_s;
     }
 }
 
@@ -388,13 +393,10 @@ void sim_step(SimWorld *w) {
                     dy *= sc;
                 }
 
-                float px = (float)x + dx;
-                float py = (float)y + dy;
-
                 int ix0, iy0, nx, ny;
                 float wx[5], wy[5];
-                box_weights_1d(px, s_reint, &ix0, wx, &nx);
-                box_weights_1d(py, s_reint, &iy0, wy, &ny);
+                box_weights_1d(x, dx, s_reint, &ix0, wx, &nx);
+                box_weights_1d(y, dy, s_reint, &iy0, wy, &ny);
 
                 for (int ky = 0; ky < ny; ky++) {
                     float wyk = wy[ky];

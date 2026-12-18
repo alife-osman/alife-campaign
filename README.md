@@ -29,8 +29,8 @@ Open `http://127.0.0.1:8080` in Chrome, Safari, or Firefox.
 10. **Classical Orbium Crash (Baseline Lenia)**
 
 ## Repository Layout
-- [`src/`](src/) — Core C FFT engine (`sim_core.{h,c}`) and evolutionary genome engine (`evo_core.{h,c}`).
-- [`experiments/`](experiments/) — Reproducible headless experiments (`exp1`–`exp17`, `search_glass_orbium.c`).
+- [`src/`](src/) — Core C FFT engine (`sim_core.{h,c}`), evolutionary genome engine (`evo_core.{h,c}`), and per-organism Flow-Lenia engine (`porg_core.{h,c}` with exact heredity & `W1f` starvation return).
+- [`experiments/`](experiments/) — Reproducible headless experiments (`exp1`–`exp18`, `search_glass_orbium.c`).
 - [`web/index.html`](web/index.html) — Self-contained WebGL2 GPU simulator (`256 × 256` & `512 × 512`, pan/zoom, `Bio` & `Lenia Jet` palettes, tag-free `Membrane Bounce`).
 - [`web/replay.html`](web/replay.html) — WebGL2 Headless Replay Studio for saved `.alife` recordings (6 live shader lenses, `0.25×`–`16×` speed, trait inspector, synced telemetry).
 - [`results/`](results/) — Validated organism genomes (`.json`), Lotka–Volterra time series (`.csv`), and visual snapshots (`.png`).
