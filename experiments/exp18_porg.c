@@ -421,6 +421,272 @@ static void run_gate4(int N, int steps, int n_seeds) {
     }
 }
 
+// =========================================================================
+// FREE-KERNEL MORPHOLOGY EVOLUTION (23 physical genes + 3 neutral controls)
+// =========================================================================
+typedef struct __attribute__((packed)) {
+    char     magic[8];
+    uint32_t version;
+    uint32_t sim_N;
+    uint32_t rec_N;
+    uint32_t n_channels;
+    uint32_t n_frames;
+    uint32_t frame_stride;
+    float    dt;
+    float    max_A;
+    float    max_W;
+    uint32_t flags;
+    uint8_t  reserved[24];
+} AlifeHeader;
+
+static inline uint8_t q8(float v) {
+    int x = (int)lroundf((v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v)) * 255.0f);
+    return (uint8_t)(x < 0 ? 0 : (x > 255 ? 255 : x));
+}
+
+static int record_porg_cinema(PorgWorld *pw, const char *alife_path, const char *json_path,
+                              const char *label, int n_frames, int stride) {
+    int N = pw->p.N, tot = N * N, T = PORG_TILE_SIZE, maskN = N - 1;
+    FILE *fp = fopen(alife_path, "wb");
+    FILE *jfp = fopen(json_path, "w");
+    if (!fp || !jfp) { if (fp) fclose(fp); if (jfp) fclose(jfp); return 0; }
+
+    AlifeHeader h; memset(&h, 0, sizeof(h));
+    memcpy(h.magic, "ALIFE01", 8);
+    h.version = 1; h.sim_N = (uint32_t)N; h.rec_N = (uint32_t)N; h.n_channels = 12;
+    h.n_frames = (uint32_t)n_frames; h.frame_stride = (uint32_t)stride;
+    h.dt = pw->p.dt; h.max_A = 3.0f; h.max_W = 1.5f; h.flags = 15;
+    fwrite(&h, sizeof(h), 1, fp);
+    fprintf(jfp, "{\"label\":\"%s\",\"sim_N\":%d,\"rec_N\":%d,\"frame_stride\":%d,\"frames\":[\n",
+            label, N, N, stride);
+
+    size_t pbytes = (size_t)tot * 4;
+    uint8_t *buf = malloc(pbytes * 3);
+    float *cA0 = malloc((size_t)tot * 4), *cA1 = malloc((size_t)tot * 4);
+    float *cM  = malloc((size_t)tot * 4);
+    float *cTh = malloc((size_t)tot * 4), *cFl = malloc((size_t)tot * 4);
+    float *cH01= malloc((size_t)tot * 4), *cRr = malloc((size_t)tot * 4), *cLin = malloc((size_t)tot * 4);
+
+    for (int fr = 0; fr < n_frames; fr++) {
+        if (fr > 0) for (int s = 0; s < stride; s++) porg_step(pw);
+        uint32_t step = (uint32_t)pw->step_count;
+        fwrite(&step, 4, 1, fp);
+
+        memset(cA0, 0, (size_t)tot * 4); memset(cA1, 0, (size_t)tot * 4);
+        memset(cM,  0, (size_t)tot * 4); memset(cTh, 0, (size_t)tot * 4);
+        memset(cFl, 0, (size_t)tot * 4); memset(cH01,0, (size_t)tot * 4);
+        memset(cRr, 0, (size_t)tot * 4); memset(cLin,0, (size_t)tot * 4);
+
+        double m_sum = 0.0, th_sum = 0.0, fl_sum = 0.0, rr_sum = 0.0, h01_sum = 0.0;
+        int n_alive = 0, max_gen = 0;
+        for (int i = 0; i < pw->max_orgs; i++) {
+            PorgOrg *o = &pw->orgs[i];
+            if (!o->alive) continue;
+            n_alive++;
+            if (o->generation > max_gen) max_gen = o->generation;
+            float th_n  = (o->genome.theta_A - 0.8f) / 2.6f;
+            float fl_n  = (o->genome.flow_scale - 10.0f) / 35.0f;
+            float h01_n = (o->genome.kernels[1].h - 0.5f) / 1.8f;
+            float rr_avg = 0.25f * (o->genome.kernels[0].R_rel + o->genome.kernels[1].R_rel +
+                                    o->genome.kernels[2].R_rel + o->genome.kernels[3].R_rel);
+            float rr_n  = (rr_avg - 0.55f) / 0.65f;
+            float lin_n = (float)((o->founder_id - 1) & 7) / 7.0f;
+            for (int ty = 0; ty < T; ty++) {
+                int wy = (o->oy + ty) & maskN;
+                for (int tx = 0; tx < T; tx++) {
+                    float a0 = o->A[0][ty * T + tx], a1 = o->A[1][ty * T + tx], m = a0 + a1;
+                    if (m <= 1e-6f) continue;
+                    int wi = wy * N + ((o->ox + tx) & maskN);
+                    cA0[wi] += a0; cA1[wi] += a1; cM[wi] += m;
+                    cTh[wi] += m * th_n; cFl[wi] += m * fl_n;
+                    cH01[wi] += m * h01_n; cRr[wi] += m * rr_n; cLin[wi] += m * lin_n;
+                }
+            }
+            double om = porg_org_mass(o);
+            m_sum += om; th_sum += om * o->genome.theta_A; fl_sum += om * o->genome.flow_scale;
+            rr_sum += om * rr_avg; h01_sum += om * o->genome.kernels[1].h;
+        }
+        uint8_t *t0 = buf, *t1 = buf + pbytes, *t2 = buf + 2 * pbytes;
+        for (int i = 0; i < tot; i++) {
+            int o = i * 4;
+            float inv = cM[i] > 1e-6f ? (1.0f / cM[i]) : 0.0f;
+            t0[o+0] = q8(cA0[i] / 3.0f); t0[o+1] = q8(cA1[i] / 3.0f);
+            t0[o+2] = q8(pw->F[i]);      t0[o+3] = 0;
+            t1[o+0] = q8(cLin[i] * inv); t1[o+1] = 0;
+            t1[o+2] = q8(cFl[i] * inv);  t1[o+3] = q8(cTh[i] * inv);
+            t2[o+0] = 0;                 t2[o+1] = q8(cH01[i] * inv);
+            t2[o+2] = q8(cRr[i] * inv);  t2[o+3] = 0;
+        }
+        fwrite(buf, 1, pbytes * 3, fp);
+        fprintf(jfp, "  {\"step\":%u,\"mass\":%.1f,\"alive\":%d,\"max_gen\":%d,\"theta_A\":%.3f,\"flow_scale\":%.2f,\"R_rel\":%.3f,\"h01\":%.3f}%s\n",
+                step, m_sum, n_alive, max_gen,
+                m_sum > 1 ? th_sum / m_sum : 0, m_sum > 1 ? fl_sum / m_sum : 0,
+                m_sum > 1 ? rr_sum / m_sum : 0, m_sum > 1 ? h01_sum / m_sum : 0,
+                (fr + 1 < n_frames) ? "," : "");
+    }
+    fprintf(jfp, "]}\n");
+    fclose(fp); fclose(jfp);
+    free(buf); free(cA0); free(cA1); free(cM); free(cTh); free(cFl); free(cH01); free(cRr); free(cLin);
+    return 1;
+}
+
+typedef struct {
+    const char *label;
+    int N, steps;
+    bool two_biome;
+    unsigned int seed;
+    const char *alife_out;
+    const char *json_out;
+    char log[8192];
+} EvoJob;
+
+static void *run_evolve_job(void *arg) {
+    EvoJob *j = (EvoJob *)arg;
+    int N = j->N;
+    PorgParams pp = porg_default_params(N, j->seed);
+    pp.n_threads = 1;
+    pp.relative_starve = true;   // Size-neutral starvation & split!
+    pp.enable_mutation = true;
+    pp.mut_sigma = 0.08f;
+    pp.mut_genes_per_birth = 3;
+    if (j->two_biome) {
+        pp.r_F_west = 0.0025f;   // Sparse Desert (West)
+        pp.r_F_east = 0.0085f;   // Rich Reef (East)
+    }
+    PorgWorld *pw = porg_create(&pp);
+    PorgGenome g0 = porg_medusa_genome();
+    double rr0 = 0.25 * (g0.kernels[0].R_rel + g0.kernels[1].R_rel + g0.kernels[2].R_rel + g0.kernels[3].R_rel);
+    double mu0 = 0.25 * (g0.kernels[0].mu + g0.kernels[1].mu + g0.kernels[2].mu + g0.kernels[3].mu);
+
+    unsigned int srng = j->seed ^ 0x517CC1B7u;
+    for (int k = 0; k < 8; k++) {
+        srng = srng * 1664525u + 1013904223u;
+        float jx = ((float)(srng >> 16) / 65536.0f - 0.5f) * 16.0f;
+        srng = srng * 1664525u + 1013904223u;
+        float jy = ((float)(srng >> 16) / 65536.0f - 0.5f) * 16.0f;
+        srng = srng * 1664525u + 1013904223u;
+        float ang = ((float)(srng >> 16) / 65536.0f) * 6.2831853f;
+        // 4 in West, 4 in East
+        float wx = ((k & 1) ? 0.75f : 0.25f) * (float)N + jx;
+        float wy = (((k / 2) + 0.5f) * 0.25f) * (float)N + jy;
+        porg_seed_medusa(pw, &g0, wx, wy, ang);
+    }
+
+    int pos = 0;
+    pos += snprintf(j->log + pos, sizeof(j->log) - pos,
+        "\n--- [%s] seed=%u %s (rel_starve=ON, mut=3g@0.08) ---\n",
+        j->label, j->seed, j->two_biome ? "2-BIOME(W=0.0025/E=0.0085)" : "UNIFORM(rF=0.005)");
+
+    double t0 = now_sec();
+    for (int t = 1; t <= j->steps; t++) {
+        porg_step(pw);
+        if (t % 5000 == 0 || t == j->steps) {
+            int alive = 0, maxG = 0, n_clean = 0, n_fast = 0;
+            int founder_seen[16] = {0}, n_founders_alive = 0;
+            double m_tot = 0, spd_sum = 0;
+            double th_s = 0, fl_s = 0, rp_s = 0, rr_s = 0, h01_s = 0, h10_s = 0, mu_s = 0;
+            double lth_s = 0, lth_q = 0, lfl_s = 0, lfl_q = 0, lrr_s = 0, lrr_q = 0, ln_s = 0, ln_q = 0;
+            // West vs East biome stats
+            int nW = 0, nE = 0;
+            double mW = 0, mE = 0, thW = 0, thE = 0, flW = 0, flE = 0, rrW = 0, rrE = 0, spW = 0, spE = 0, ntW = 0, ntE = 0;
+            int ncW = 0, ncE = 0;
+
+            for (int i = 0; i < pw->max_orgs; i++) {
+                PorgOrg *o = &pw->orgs[i];
+                if (!o->alive) continue;
+                alive++;
+                if (o->generation > maxG) maxG = o->generation;
+                if (o->founder_id >= 1 && o->founder_id <= 15 && !founder_seen[o->founder_id]) {
+                    founder_seen[o->founder_id] = 1; n_founders_alive++;
+                }
+                double om = porg_org_mass(o);
+                m_tot += om;
+                double rra = 0.25 * (o->genome.kernels[0].R_rel + o->genome.kernels[1].R_rel +
+                                     o->genome.kernels[2].R_rel + o->genome.kernels[3].R_rel);
+                double mua = 0.25 * (o->genome.kernels[0].mu + o->genome.kernels[1].mu +
+                                     o->genome.kernels[2].mu + o->genome.kernels[3].mu);
+                th_s += o->genome.theta_A; fl_s += o->genome.flow_scale; rp_s += o->genome.rep_scale;
+                rr_s += rra; h01_s += o->genome.kernels[1].h; h10_s += o->genome.kernels[2].h; mu_s += mua;
+
+                double lth = log(o->genome.theta_A / g0.theta_A);
+                double lfl = log(o->genome.flow_scale / g0.flow_scale);
+                double lrr = log(rra / rr0);
+                double ln  = log(o->genome.neut[0]);
+                lth_s += lth; lth_q += lth * lth;
+                lfl_s += lfl; lfl_q += lfl * lfl;
+                lrr_s += lrr; lrr_q += lrr * lrr;
+                ln_s  += ln;  ln_q  += ln * ln;
+
+                if (o->clean_steps >= 100) {
+                    n_clean++; spd_sum += o->last_speed;
+                    if (o->last_speed > 0.12f) n_fast++;
+                }
+                int wx_center = (o->ox + PORG_TILE_SIZE / 2) & (N - 1);
+                if (wx_center < N / 2) {
+                    nW++; mW += om; thW += o->genome.theta_A; flW += o->genome.flow_scale; rrW += rra; ntW += ln;
+                    if (o->clean_steps >= 100) { spW += o->last_speed; ncW++; }
+                } else {
+                    nE++; mE += om; thE += o->genome.theta_A; flE += o->genome.flow_scale; rrE += rra; ntE += ln;
+                    if (o->clean_steps >= 100) { spE += o->last_speed; ncE++; }
+                }
+            }
+            double inv = alive > 0 ? 1.0 / alive : 0.0;
+            double sd_th = alive > 1 ? sqrt(fmax(0.0, lth_q * inv - (lth_s * inv)*(lth_s * inv))) : 0.0;
+            double sd_fl = alive > 1 ? sqrt(fmax(0.0, lfl_q * inv - (lfl_s * inv)*(lfl_s * inv))) : 0.0;
+            double sd_rr = alive > 1 ? sqrt(fmax(0.0, lrr_q * inv - (lrr_s * inv)*(lrr_s * inv))) : 0.0;
+            double sd_nt = alive > 1 ? sqrt(fmax(0.0, ln_q  * inv - (ln_s  * inv)*(ln_s  * inv))) : 0.0;
+
+            pos += snprintf(j->log + pos, sizeof(j->log) - pos,
+                "  t=%5d | N=%2d M=%4.0f (m=%.0f) B=%3d G=%2d Lin=%d/8 | fast=%2.0f%% v=%.2f | th=%.2f(%+.2f) fl=%.1f(%+.2f) rp=%.1f Rr=%.2f(%+.2f) h01=%.2f h10=%.2f mu=%.2f | logSD(th/fl/Rr vs N)=%.2f/%.2f/%.2f vs %.2f | neut=%+.2f\n",
+                t, alive, m_tot, m_tot * inv, pw->total_births, maxG, n_founders_alive,
+                n_clean > 0 ? 100.0 * n_fast / n_clean : 0.0, n_clean > 0 ? spd_sum / n_clean : 0.0,
+                th_s * inv, lth_s * inv, fl_s * inv, lfl_s * inv, rp_s * inv,
+                rr_s * inv, lrr_s * inv, h01_s * inv, h10_s * inv, mu_s * inv,
+                sd_th, sd_fl, sd_rr, sd_nt, ln_s * inv);
+            if (j->two_biome && t == j->steps) {
+                pos += snprintf(j->log + pos, sizeof(j->log) - pos,
+                    "    BIOME SPLIT @30k | WEST(Sparse n=%2d): m=%5.1f v=%.3f th=%.3f fl=%5.2f Rr=%.3f neut=%+.3f | EAST(Rich n=%2d): m=%5.1f v=%.3f th=%.3f fl=%5.2f Rr=%.3f neut=%+.3f\n",
+                    nW, nW ? mW/nW : 0, ncW ? spW/ncW : 0, nW ? thW/nW : 0, nW ? flW/nW : 0, nW ? rrW/nW : 0, nW ? ntW/nW : 0,
+                    nE, nE ? mE/nE : 0, ncE ? spE/ncE : 0, nE ? thE/nE : 0, nE ? flE/nE : 0, nE ? rrE/nE : 0, nE ? ntE/nE : 0);
+            }
+            (void)mu0;
+        }
+    }
+    double elapsed = now_sec() - t0;
+    pos += snprintf(j->log + pos, sizeof(j->log) - pos,
+        "  Done in %.1fs (%.2f ms/st) | births=%d (norm=%d forced=%d) starve=%d tiny=%d ovf=%d\n",
+        elapsed, 1000.0 * elapsed / j->steps, pw->total_births, pw->total_normal_splits,
+        pw->total_forced_splits, pw->total_deaths_starve, pw->total_deaths_tiny, pw->slot_overflows);
+
+    if (j->alife_out && j->json_out) {
+        if (record_porg_cinema(pw, j->alife_out, j->json_out, j->label, 120, 3)) {
+            pos += snprintf(j->log + pos, sizeof(j->log) - pos, "  Saved 120-frame native 256x256 cinema -> %s\n", j->alife_out);
+        } else {
+            pos += snprintf(j->log + pos, sizeof(j->log) - pos, "  [warn] could not open %s for writing\n", j->alife_out);
+        }
+    }
+    porg_destroy(pw);
+    return NULL;
+}
+
+static void run_evolve(int steps) {
+    printf("\n=== EXP 18 PORG FREE-KERNEL MORPHOLOGY EVOLUTION (256x256, %d steps, 3 parallel runs) ===\n", steps);
+    EvoJob jobs[3] = {
+        {"PORG-Uniform-s1", 256, steps, false, 18501u,
+         "/Users/aosman/alife-campaign/results/porg_evo_uniform_256.alife",
+         "/Users/aosman/alife-campaign/results/porg_evo_uniform_256.json", ""},
+        {"PORG-2Biome-s1",  256, steps, true,  18601u,
+         "/Users/aosman/alife-campaign/results/porg_evo_2biome_256.alife",
+         "/Users/aosman/alife-campaign/results/porg_evo_2biome_256.json", ""},
+        {"PORG-2Biome-s2",  256, steps, true,  18701u, NULL, NULL, ""}
+    };
+    pthread_t th[3];
+    for (int k = 0; k < 3; k++) pthread_create(&th[k], NULL, run_evolve_job, &jobs[k]);
+    for (int k = 0; k < 3; k++) pthread_join(th[k], NULL);
+    for (int k = 0; k < 3; k++) printf("%s", jobs[k].log);
+    fflush(stdout);
+}
+
 int main(int argc, char **argv) {
     const char *mode = (argc > 1 && !strcmp(argv[1], "--mode") && argc > 2) ? argv[2] : "tests";
     if (!strcmp(mode, "tests")) {
@@ -434,6 +700,9 @@ int main(int argc, char **argv) {
         int steps = (argc > 3) ? atoi(argv[3]) : 10000;
         int seeds = (argc > 4) ? atoi(argv[4]) : 3;
         run_gate4(256, steps, seeds);
+    } else if (!strcmp(mode, "evolve")) {
+        int steps = (argc > 3) ? atoi(argv[3]) : 30000;
+        run_evolve(steps);
     }
     return 0;
 }

@@ -1,0 +1,2503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>ALife Campaign — Per-Organism Flow-Lenia (porg) Live Lab</title>
+<style>
+  :root {
+    --bg: #05080d;
+    --panel: #0c121b;
+    --card: #101824;
+    --border: #1b2636;
+    --text: #e2ebf5;
+    --muted: #7d92ad;
+    --accent: #38d9a9;
+    --warn: #ffab40;
+    --danger: #ff5c7c;
+    --violet: #b97cff;
+    --cyan: #4dd0e1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, monospace;
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+  }
+  #stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    position: relative;
+    background: radial-gradient(circle at center, #0a111a 0%, #04060a 100%);
+    min-width: 0;
+  }
+  #canvasWrap {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 24px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(56,217,169,0.08);
+  }
+  canvas#simCanvas {
+    display: block;
+    width: min(85vh, calc(100vw - 395px));
+    height: min(85vh, calc(100vw - 395px));
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas#simCanvas.dragging { cursor: grabbing; }
+  canvas#overlayCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  #hud {
+    position: absolute;
+    top: 10px; left: 10px; right: 10px;
+    background: rgba(6,10,16,0.82);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 7px;
+    padding: 6px 11px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    display: flex;
+    gap: 11px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  #hud span b { font-weight: 600; }
+  .c-acc { color: var(--accent); }
+  .c-warn { color: var(--warn); }
+  .c-vio { color: var(--violet); }
+  .c-cyn { color: var(--cyan); }
+  #zoomBadge {
+    position: absolute;
+    bottom: 10px; right: 10px;
+    background: rgba(6,10,16,0.82);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 7px;
+    padding: 4px 8px;
+    font-size: 10.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  #zoomBadge button {
+    background: #172231; border: 1px solid #2b3c52; color: var(--text);
+    border-radius: 4px; padding: 2px 6px; font-size: 10.5px; cursor: pointer;
+  }
+  #zoomBadge button:hover { background: #223349; }
+  #hint {
+    margin-top: 7px;
+    font-size: 11px;
+    color: var(--muted);
+    text-align: center;
+  }
+  aside {
+    width: 365px;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    padding: 12px 15px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .nav-bar {
+    display: flex;
+    gap: 6px;
+    font-size: 10.5px;
+  }
+  .nav-bar a {
+    flex: 1;
+    text-align: center;
+    text-decoration: none;
+    padding: 5px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .nav-bar a:hover { border-color: #2f435d; color: var(--text); }
+  .nav-bar a.active {
+    background: rgba(56,217,169,0.14);
+    border-color: var(--accent);
+    color: #b8ffea;
+  }
+  h1 { margin: 0; font-size: 15px; color: #fff; }
+  .sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; line-height: 1.38; }
+  .section {
+    border-top: 1px solid var(--border);
+    padding-top: 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .sec-title {
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  button.ctrl {
+    flex: 1;
+    min-width: 72px;
+    background: #131d2b;
+    border: 1px solid #243347;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.ctrl:hover { background: #1a2738; border-color: #324761; }
+  button.ctrl.primary { background: rgba(56,217,169,0.16); border-color: var(--accent); color: #b8ffea; }
+  button.ctrl.active { background: rgba(56,217,169,0.18); border-color: var(--accent); color: #c4ffee; }
+  button.ctrl.warn-active { background: rgba(255,171,64,0.16); border-color: var(--warn); color: #ffe0b2; }
+  select.ctrl {
+    width: 100%;
+    background: #131d2b;
+    border: 1px solid #243347;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 11.5px;
+    font-family: inherit;
+  }
+  .slider-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 8px;
+    font-size: 10.5px;
+    align-items: center;
+  }
+  .slider-row label { color: var(--muted); }
+  .slider-row span.val { color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type="range"] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 0; }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text);
+  }
+  .toggle-row input { accent-color: var(--accent); transform: scale(1.1); cursor: pointer; }
+  #sparkCanvas {
+    width: 100%;
+    height: 92px;
+    background: #070b10;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: block;
+  }
+  .legend { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); flex-wrap: wrap; gap: 4px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 9px;
+    font-size: 10.5px;
+    line-height: 1.48;
+    font-variant-numeric: tabular-nums;
+  }
+  .card-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 8px;
+    margin-top: 4px;
+  }
+  .kv { display: flex; justify-content: space-between; color: var(--muted); }
+  .kv b { color: var(--text); font-weight: 600; }
+  #errorBox {
+    display: none;
+    background: rgba(255,92,124,0.15);
+    border: 1px solid var(--danger);
+    color: #ffd0d8;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    max-width: 520px;
+  }
+  @media (max-width: 860px) {
+    body { flex-direction: column; height: auto; min-height: 100dvh; overflow-y: auto; }
+    #stage { flex: none; padding: 8px; width: 100%; }
+    canvas#simCanvas { width: min(calc(100vw - 18px), 62dvh); height: min(calc(100vw - 18px), 62dvh); }
+    aside { width: 100%; border-left: none; border-top: 1px solid var(--border); overflow-y: visible; padding-bottom: 28px; }
+  }
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="errorBox"></div>
+  <div id="canvasWrap">
+    <canvas id="simCanvas" width="768" height="768"></canvas>
+    <canvas id="overlayCanvas" width="768" height="768"></canvas>
+    <div id="hud">
+      <span>t = <b id="hStep">0</b></span>
+      <span>Orgs <b id="hAlive" class="c-acc">0</b>/64</span>
+      <span>Mass <b id="hMass">0</b></span>
+      <span>Births <b id="hBirths" class="c-cyn">0</b></span>
+      <span>MaxGen <b id="hGen" class="c-vio">0</b></span>
+      <span>Fast <b id="hFast" class="c-warn">0%</b></span>
+      <span><b id="hFps">0</b> st/s</span>
+    </div>
+    <div id="zoomBadge">
+      <span id="zoomLabel">1.0×</span>
+      <button id="btnZoomOut">−</button>
+      <button id="btnZoomIn">+</button>
+      <button id="btnZoomReset">1:1</button>
+    </div>
+  </div>
+  <div id="hint">Click an organism to inspect its 23-gene genome · Scroll to zoom · Shift+Drag (or Pan tool) to pan</div>
+</main>
+
+<aside>
+  <div class="nav-bar">
+    <a href="index.html">Shared-Matter</a>
+    <a href="porg.html" class="active">Per-Org (porg)</a>
+    <a href="replay.html">Replay Studio</a>
+  </div>
+
+  <div>
+    <h1>Per-Organism Flow-Lenia (porg)</h1>
+    <div class="sub">
+      Exact organism-level heredity: up to 64 live 128×128 GPU FFT tiles on a 256×256 world torus. Zero matter mixing; whole-daughter 23-gene kernel evolution at fission.
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Experiment Preset</div>
+    <select id="presetSelect" class="ctrl">
+      <option value="evo_2biome">1. 2-Biome Free-Kernel Evolution (Desert vs. Reef)</option>
+      <option value="evo_uniform">2. Uniform Free-Kernel Evolution (rF = 0.005)</option>
+      <option value="gate4_fixed">3. Fixed Medusa Gate 4 (W1f, Mutation OFF)</option>
+    </select>
+    <div class="btn-row">
+      <button id="btnPlay" class="ctrl primary">Pause</button>
+      <button id="btnStep" class="ctrl">Step ×20</button>
+      <button id="btnReset" class="ctrl">Reset</button>
+    </div>
+    <div class="slider-row">
+      <label>Steps / Frame</label><span class="val" id="vSpf">2</span>
+      <input type="range" id="slSpf" min="1" max="8" step="1" value="2" />
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Evolution &amp; Ecology</div>
+    <div class="toggle-row">
+      <label for="chkMut">Whole-Daughter Kernel Mutation</label>
+      <input type="checkbox" id="chkMut" checked />
+    </div>
+    <div class="slider-row">
+      <label>Mutation σ (log-normal)</label><span class="val" id="vMutSig">0.08</span>
+      <input type="range" id="slMutSig" min="0.01" max="0.16" step="0.01" value="0.08" />
+    </div>
+    <div class="slider-row">
+      <label>Genes Mutated / Birth</label><span class="val" id="vMutGenes">3</span>
+      <input type="range" id="slMutGenes" min="1" max="8" step="1" value="3" />
+    </div>
+    <div class="toggle-row">
+      <label for="chkRelStarve">Size-Neutral Starvation (peak mass)</label>
+      <input type="checkbox" id="chkRelStarve" checked />
+    </div>
+    <div class="toggle-row">
+      <label for="chkTwoBiome">2-Biome Gradient (West Sparse / East Rich)</label>
+      <input type="checkbox" id="chkTwoBiome" checked />
+    </div>
+    <div class="slider-row">
+      <label>West / Uniform Food Regen rF</label><span class="val" id="vRfW">0.0025</span>
+      <input type="range" id="slRfW" min="0.0010" max="0.0120" step="0.0005" value="0.0025" />
+    </div>
+    <div class="slider-row">
+      <label>East Reef Food Regen rF</label><span class="val" id="vRfE">0.0085</span>
+      <input type="range" id="slRfE" min="0.0020" max="0.0150" step="0.0005" value="0.0085" />
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Display Lens &amp; Tools</div>
+    <div class="btn-row">
+      <button class="ctrl lens-btn active" data-lens="0">Bio HDR</button>
+      <button class="ctrl lens-btn" data-lens="1">Lenia Jet</button>
+      <button class="ctrl lens-btn" data-lens="2">Lineage</button>
+      <button class="ctrl lens-btn" data-lens="3">Morph</button>
+    </div>
+    <div class="btn-row">
+      <button class="ctrl tool-btn active" data-tool="inspect">Inspect</button>
+      <button class="ctrl tool-btn" data-tool="spawn">Spawn</button>
+      <button class="ctrl tool-btn" data-tool="feed">Feed</button>
+      <button class="ctrl tool-btn" data-tool="pan">Pan</button>
+    </div>
+    <div class="toggle-row">
+      <label for="chkBoxes">Show Tile Boxes &amp; Velocity Vectors</label>
+      <input type="checkbox" id="chkBoxes" />
+    </div>
+    <div class="toggle-row">
+      <label for="chkSmooth">Smooth Catmull-Rom Upscale</label>
+      <input type="checkbox" id="chkSmooth" checked />
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Population Trait Evolution (log-fold vs. Neutral)</div>
+    <canvas id="sparkCanvas" width="330" height="92"></canvas>
+    <div class="legend">
+      <span style="color:#38d9a9">● θ_A</span>
+      <span style="color:#ffab40">● R_rel</span>
+      <span style="color:#b97cff">● h10</span>
+      <span style="color:#4dd0e1">● flow</span>
+      <span style="color:#7d92ad">┄ neut</span>
+    </div>
+    <div class="card" id="popSummary">
+      Initializing GPU tiled FFT engine...
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">Selected Organism Inspector</div>
+    <div class="card" id="orgInspector">
+      Click any organism on the canvas to inspect its exact 23-gene genome, lineage, speed, and body mass.
+    </div>
+    <div class="btn-row">
+      <button id="btnCloneSel" class="ctrl">Clone Selected</button>
+      <button id="btnMutSel" class="ctrl">Spawn Mutant</button>
+    </div>
+  </div>
+</aside>
+
+<script>
+(() => {
+  'use strict';
+
+  const errorBox = document.getElementById('errorBox');
+  function showError(msg) {
+    errorBox.style.display = 'block';
+    errorBox.textContent = msg;
+    console.error(msg);
+  }
+
+  const canvas = document.getElementById('simCanvas');
+  const ovCanvas = document.getElementById('overlayCanvas');
+  const ovCtx = ovCanvas.getContext('2d');
+  const sparkCanvas = document.getElementById('sparkCanvas');
+  const sparkCtx = sparkCanvas.getContext('2d');
+
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
+  if (!gl) {
+    showError('WebGL2 is required. Please open in Chrome, Safari, or Firefox.');
+    return;
+  }
+  const extFloat = gl.getExtension('EXT_color_buffer_float');
+  if (!extFloat) {
+    showError('EXT_color_buffer_float is required for per-organism GPU FFTs (supported in desktop Chrome, Safari, Firefox).');
+    return;
+  }
+  const extFloatLin = !!gl.getExtension('OES_texture_float_linear');
+
+  // =========================================================================
+  // Constants (exact match to porg_core.c & Claude's Note 5)
+  // =========================================================================
+  const W_N = 256;
+  const T_N = 128;
+  const T_LOG2 = 7;
+  const GRID_X = 8, GRID_Y = 8;
+  const MAX_ORGS = GRID_X * GRID_Y; // 64 slots in 1024 x 1024 atlas
+  const ATLAS_W = GRID_X * T_N;     // 1024
+  const ATLAS_H = GRID_Y * T_N;     // 1024
+
+  const DT = 0.25;
+  const S_REINT = 0.55;
+  const MAX_DISP = 1.6;
+  const ETA = 0.076;
+  const MU_DECAY = 0.026;
+  const KAPPA = 0.14;
+  const D_F = 0.015;
+  const ALLEE_M0 = 0.22;
+  const HOMEO_P = 1.5;
+  const CIRC_R = 9.0;
+  const MMAX = 6.0;
+  const M1_REF = 159.6;
+  const BOOKKEEP_L = 20;
+  const RECENTER_L = 4;
+
+  // =========================================================================
+  // Genome & PRNG
+  // =========================================================================
+  let rngState = 18601 >>> 0;
+  function rand01() {
+    let x = rngState >>> 0;
+    x ^= (x << 13) >>> 0;
+    x ^= (x >>> 17) >>> 0;
+    x ^= (x << 5) >>> 0;
+    rngState = x >>> 0;
+    return (rngState & 0xFFFFFF) / 16777216.0;
+  }
+  function randn() {
+    const u1 = rand01() + 1e-7;
+    const u2 = rand01();
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(6.28318530718 * u2);
+  }
+  function clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+
+  function medusaGenome() {
+    return {
+      R: 13.0,
+      flow_scale: 22.5024,
+      rep_scale: 9.9429,
+      theta_A: 1.8352,
+      n_steric: 2.0,
+      neut: [1.0, 1.0, 1.0],
+      kernels: [
+        { src:0, dst:0, R_rel:0.7699, ring_r:0.3704, ring_w:0.1350, mu:0.4311, sigma:0.1629, h:0.6122 },
+        { src:0, dst:1, R_rel:0.8584, ring_r:0.6224, ring_w:0.2320, mu:0.2715, sigma:0.1159, h:1.2694 },
+        { src:1, dst:0, R_rel:0.9411, ring_r:0.2780, ring_w:0.2791, mu:0.1131, sigma:0.1726, h:0.9802 },
+        { src:1, dst:1, R_rel:0.7006, ring_r:0.3873, ring_w:0.2282, mu:0.4224, sigma:0.1145, h:1.0802 },
+      ]
+    };
+  }
+  const G0 = medusaGenome();
+  const RR0 = 0.25 * (G0.kernels[0].R_rel + G0.kernels[1].R_rel + G0.kernels[2].R_rel + G0.kernels[3].R_rel);
+
+  function cloneGenome(g) {
+    return {
+      R: g.R, flow_scale: g.flow_scale, rep_scale: g.rep_scale, theta_A: g.theta_A, n_steric: g.n_steric,
+      neut: [g.neut[0], g.neut[1], g.neut[2]],
+      kernels: g.kernels.map(k => ({ ...k }))
+    };
+  }
+
+  function mutateGenome(g, sig, nGenes) {
+    if (sig <= 0) return;
+    const N_PHYS = 23;
+    const mutOne = (idx) => {
+      const m = Math.exp(sig * randn());
+      if (idx < 20) {
+        const k = g.kernels[(idx / 5) | 0], f = idx % 5;
+        if (f === 0)      k.R_rel  = clamp(k.R_rel  * m, 0.40, 1.35);
+        else if (f === 1) k.ring_r = clamp(k.ring_r * m, 0.12, 0.85);
+        else if (f === 2) k.mu     = clamp(k.mu     * m, 0.03, 0.90);
+        else if (f === 3) k.sigma  = clamp(k.sigma  * m, 0.03, 0.50);
+        else              k.h      = clamp(k.h      * m, 0.15, 2.80);
+      } else if (idx === 20) g.flow_scale = clamp(g.flow_scale * m, 6.0, 55.0);
+      else if (idx === 21)   g.rep_scale  = clamp(g.rep_scale  * m, 2.5, 28.0);
+      else if (idx === 22)   g.theta_A    = clamp(g.theta_A    * m, 0.60, 3.80);
+    };
+    for (let i = 0; i < nGenes; i++) mutOne(Math.min(N_PHYS - 1, (rand01() * N_PHYS) | 0));
+    const pGene = nGenes / N_PHYS;
+    for (let j = 0; j < 3; j++) {
+      if (rand01() < pGene) g.neut[j] = clamp(g.neut[j] * Math.exp(sig * randn()), 0.10, 10.0);
+    }
+  }
+
+  // =========================================================================
+  // WebGL2 Helpers & Shaders
+  // =========================================================================
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) + '\n' + src);
+    return s;
+  }
+  function createProg(vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    return p;
+  }
+  function makeTex(w, h, linear = false, wrap = gl.REPEAT) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, null);
+    const flt = (linear && extFloatLin) ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, flt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, flt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+    return t;
+  }
+  function makeFBO(texes) {
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const arr = Array.isArray(texes) ? texes : [texes];
+    const bufs = [];
+    for (let i = 0; i < arr.length; i++) {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, arr[i], 0);
+      bufs.push(gl.COLOR_ATTACHMENT0 + i);
+    }
+    gl.drawBuffers(bufs);
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('FBO incomplete: 0x' + st.toString(16));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return fbo;
+  }
+
+  const VS_QUAD = `#version 300 es
+  layout(location = 0) in vec2 aPos;
+  out vec2 vUv;
+  void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+  // Instanced alive-tile vertex shader: draws ONLY alive 128x128 tiles in the 1024x1024 atlas!
+  const VS_TILE = `#version 300 es
+  layout(location = 0) in vec2 aCorner; // [0..1]x[0..1]
+  layout(location = 1) in float aSlot;  // alive organism slot index 0..63
+  flat out int vSlot;
+  flat out ivec2 vTileOrg;
+  out vec2 vLocalPx;
+  void main() {
+    int slot = int(aSlot + 0.5);
+    int tx = slot & 7;
+    int ty = slot >> 3;
+    vSlot = slot;
+    vTileOrg = ivec2(tx * 128, ty * 128);
+    vLocalPx = aCorner * 128.0;
+    vec2 atlasUv = (vec2(vTileOrg) + vLocalPx) / vec2(1024.0, 1024.0);
+    gl_Position = vec4(atlasUv * 2.0 - 1.0, 0.0, 1.0);
+  }`;
+
+  // Scatter alive tiles onto 256x256 world torus (4 wrapped copies per alive tile!)
+  const VS_SCATTER = `#version 300 es
+  layout(location = 0) in vec2 aCorner;   // [0..1]x[0..1]
+  layout(location = 1) in vec4 aInst;     // (slot, ox, oy, wrapIdx 0..3)
+  flat out int vSlot;
+  flat out ivec2 vTileOrg;
+  out vec2 vLocalPx;
+  void main() {
+    int slot = int(aInst.x + 0.5);
+    int tx = slot & 7;
+    int ty = slot >> 3;
+    int widx = int(aInst.w + 0.5);
+    float wxOff = ((widx & 1) != 0) ? -256.0 : 0.0;
+    float wyOff = ((widx & 2) != 0) ? -256.0 : 0.0;
+    vSlot = slot;
+    vTileOrg = ivec2(tx * 128, ty * 128);
+    vLocalPx = aCorner * 128.0;
+    vec2 worldPx = vec2(aInst.y + wxOff, aInst.z + wyOff) + vLocalPx;
+    vec2 ndc = (worldPx / 256.0) * 2.0 - 1.0;
+    gl_Position = vec4(ndc, 0.0, 1.0);
+  }`;
+
+  const FS_SCATTER_MASS = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAtlas;
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outWorld;
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    vec4 a = texelFetch(uAtlas, vTileOrg + lp, 0);
+    float a0 = a.r > 1e-8 ? a.r : 0.0;
+    float a1 = a.b > 1e-8 ? a.b : 0.0;
+    outWorld = vec4(a0, a1, a0 + a1, 0.0);
+  }`;
+
+  // Scatter per-organism metadata (lineage hue, theta_A, R_rel, h10) mass-weighted onto world for Display Lenses
+  const FS_SCATTER_META = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAtlas;
+  uniform sampler2D uMetaTex; // 64 x 1 RGBA32F: (lineageHue, thetaNorm, RrelNorm, h10Norm)
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outMeta;
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    vec4 a = texelFetch(uAtlas, vTileOrg + lp, 0);
+    float m = (a.r > 1e-8 ? a.r : 0.0) + (a.b > 1e-8 ? a.b : 0.0);
+    vec4 meta = texelFetch(uMetaTex, ivec2(vSlot, 0), 0);
+    outMeta = meta * m;
+  }`;
+
+  // Exact Stockham 1D Radix-2 FFT inside each 128x128 tile (2 complex channels: RG = ch0, BA = ch1!)
+  const FS_FFT_1D = `#version 300 es
+  precision highp float;
+  uniform sampler2D uSrc;
+  uniform int uAxis;     // 0 = X, 1 = Y
+  uniform int uStage;    // 0 .. 6
+  uniform float uDir;    // +1.0 forward, -1.0 inverse
+  uniform float uScale;  // 1.0, or 1/128 on final inverse pass
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outVal;
+
+  vec2 cmul(vec2 a, vec2 b) { return vec2(a.x*b.x - a.y*b.y, a.x*b.y + a.y*b.x); }
+
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    int idx = (uAxis == 0) ? lp.x : lp.y;
+    int halfSpan = 1 << uStage;
+    int span = halfSpan << 1;
+    int j = idx & (halfSpan - 1);
+    int p = idx >> (uStage + 1);
+    int isOdd = (idx >> uStage) & 1;
+    int in0 = p * halfSpan + j;
+    int in1 = in0 + 64;
+
+    ivec2 p0 = (uAxis == 0) ? ivec2(vTileOrg.x + in0, vTileOrg.y + lp.y) : ivec2(vTileOrg.x + lp.x, vTileOrg.y + in0);
+    ivec2 p1 = (uAxis == 0) ? ivec2(vTileOrg.x + in1, vTileOrg.y + lp.y) : ivec2(vTileOrg.x + lp.x, vTileOrg.y + in1);
+    vec4 v0 = texelFetch(uSrc, p0, 0);
+    vec4 v1 = texelFetch(uSrc, p1, 0);
+
+    float ang = -uDir * 6.28318530718 * float(j) / float(span);
+    vec2 w = vec2(cos(ang), sin(ang));
+    vec2 t0 = cmul(w, v1.rg);
+    vec2 t1 = cmul(w, v1.ba);
+    vec4 res = (isOdd == 0) ? vec4(v0.rg + t0, v0.ba + t1) : vec4(v0.rg - t0, v0.ba - t1);
+    outVal = res * uScale;
+  }`;
+
+  // Pack spatial (A0, 0, A1, 0) with dust cut <= 1e-8 -> 0 before FFT
+  const FS_DUST_PACK = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAtlas;
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outVal;
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    vec4 a = texelFetch(uAtlas, vTileOrg + lp, 0);
+    outVal = vec4(a.r > 1e-8 ? a.r : 0.0, 0.0, a.b > 1e-8 ? a.b : 0.0, 0.0);
+  }`;
+
+  // Multiply A_fft (Re0, Im0, Re1, Im1) by real kernel spectrum K (K00, K01, K10, K11) -> MRT (convA, convB)
+  const FS_KMUL = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAfft;
+  uniform sampler2D uKfft;
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  layout(location = 0) out vec4 outPairA; // (A0*K00, A1*K10) -> dst 0
+  layout(location = 1) out vec4 outPairB; // (A0*K01, A1*K11) -> dst 1
+  void main() {
+    ivec2 p = vTileOrg + clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    vec4 a = texelFetch(uAfft, p, 0);
+    vec4 k = texelFetch(uKfft, p, 0); // (K00, K01, K10, K11) purely real!
+    outPairA = vec4(a.rg * k.r, a.ba * k.b);
+    outPairB = vec4(a.rg * k.g, a.ba * k.a);
+  }`;
+
+  // Evaluate per-organism Gaussian growth U = (U0, U1) from convA & convB using 64x5 Genome Texture
+  // GenomeTex layout (64 wide x 5 tall):
+  //   row 0..3: kernel k = (mu, inv2sig2, h, 0)
+  //   row 4:    (flow_scale, rep_scale, inv_theta_A, n_steric)
+  const FS_GROWTH = `#version 300 es
+  precision highp float;
+  uniform sampler2D uConvA; // (c00, _, c10, _)
+  uniform sampler2D uConvB; // (c01, _, c11, _)
+  uniform sampler2D uGenomeTex;
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outU;
+  float grow(float u, vec4 gp) {
+    float d = u - gp.x;
+    return gp.z * (2.0 * exp(-d * d * gp.y) - 1.0);
+  }
+  void main() {
+    ivec2 p = vTileOrg + clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    vec4 cA = texelFetch(uConvA, p, 0);
+    vec4 cB = texelFetch(uConvB, p, 0);
+    vec4 g0 = texelFetch(uGenomeTex, ivec2(vSlot, 0), 0); // 0->0
+    vec4 g1 = texelFetch(uGenomeTex, ivec2(vSlot, 1), 0); // 0->1
+    vec4 g2 = texelFetch(uGenomeTex, ivec2(vSlot, 2), 0); // 1->0
+    vec4 g3 = texelFetch(uGenomeTex, ivec2(vSlot, 3), 0); // 1->1
+    float u0 = grow(cA.r, g0) + grow(cA.b, g2);
+    float u1 = grow(cB.r, g1) + grow(cB.b, g3);
+    outU = vec4(u0, u1, 0.0, 0.0);
+  }`;
+
+  // Sobel gradient of world mass Mw on 256x256 -> (Mw, gmx, gmy, 0)
+  const FS_WORLD_GRAD = `#version 300 es
+  precision highp float;
+  uniform sampler2D uWorldMass;
+  in vec2 vUv;
+  out vec4 outMG;
+  float mAt(ivec2 p) { return texelFetch(uWorldMass, p & 255, 0).b; }
+  void main() {
+    ivec2 c = ivec2(floor(gl_FragCoord.xy));
+    float tl = mAt(c + ivec2(-1,-1)), tc = mAt(c + ivec2(0,-1)), tr = mAt(c + ivec2(1,-1));
+    float ml = mAt(c + ivec2(-1, 0)), mc = mAt(c),               mr = mAt(c + ivec2(1, 0));
+    float bl = mAt(c + ivec2(-1, 1)), bc = mAt(c + ivec2(0, 1)), br = mAt(c + ivec2(1, 1));
+    float gx = ((tr + 2.0*mr + br) - (tl + 2.0*ml + bl)) * 0.125;
+    float gy = ((bl + 2.0*bc + br) - (tl + 2.0*tc + tr)) * 0.125;
+    outMG = vec4(mc, gx, gy, 0.0);
+  }`;
+
+  // Per-organism Flow (dx0, dy0, dx1, dy1) on tile torus using world Mw & gM (M_tilde === Mw!)
+  const FS_FLOW_TILE = `#version 300 es
+  precision highp float;
+  uniform sampler2D uU;
+  uniform sampler2D uWorldMG;
+  uniform sampler2D uGenomeTex;
+  uniform sampler2D uOriginTex; // 64 x 1 RGBA32F: (ox, oy, 0, 0)
+  uniform float uDt;
+  uniform float uMaxDisp;
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outFlow;
+  vec2 uAt(ivec2 lp) { return texelFetch(uU, vTileOrg + (lp & 127), 0).rg; }
+  vec2 clampD(vec2 d) { float l = length(d); return l > uMaxDisp ? d * (uMaxDisp / l) : d; }
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    vec2 tl = uAt(lp + ivec2(-1,-1)), tc = uAt(lp + ivec2(0,-1)), tr = uAt(lp + ivec2(1,-1));
+    vec2 ml = uAt(lp + ivec2(-1, 0)),                             mr = uAt(lp + ivec2(1, 0));
+    vec2 bl = uAt(lp + ivec2(-1, 1)), bc = uAt(lp + ivec2(0, 1)), br = uAt(lp + ivec2(1, 1));
+    vec2 gxU = ((tr + 2.0*mr + br) - (tl + 2.0*ml + bl)) * 0.125;
+    vec2 gyU = ((bl + 2.0*bc + br) - (tl + 2.0*tc + tr)) * 0.125;
+
+    vec2 org = texelFetch(uOriginTex, ivec2(vSlot, 0), 0).rg;
+    ivec2 wp = (ivec2(round(org)) + lp) & 255;
+    vec4 mg = texelFetch(uWorldMG, wp, 0);
+
+    vec4 gp = texelFetch(uGenomeTex, ivec2(vSlot, 4), 0); // (flow_scale, rep_scale, inv_theta, n_steric)
+    float r = mg.r * gp.z;
+    float alpha = (r >= 1.0) ? 1.0 : pow(max(r, 0.0), gp.w);
+    vec2 gM = mg.gb;
+    vec2 d0 = clampD(uDt * ((1.0 - alpha) * gp.x * vec2(gxU.x, gyU.x) - alpha * gp.y * gM));
+    vec2 d1 = clampD(uDt * ((1.0 - alpha) * gp.x * vec2(gxU.y, gyU.y) - alpha * gp.y * gM));
+    outFlow = vec4(d0, d1);
+  }`;
+
+  // Exact Mass-Conserving 5x5 Gather Reintegration inside each 128x128 tile (s_reint = 0.55, maxDisp = 1.6 -> |off|<=2.65 < 3!)
+  const FS_ADVECT_TILE = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAtlas;
+  uniform sampler2D uFlow;
+  uniform float uS;
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outAtlas;
+  float boxW(float delta, float s) {
+    float ov = min(delta + s, 0.5) - max(delta - s, -0.5);
+    return max(0.0, ov) / (2.0 * s);
+  }
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    float a0 = 0.0, a1 = 0.0;
+    for (int oy = -3; oy <= 3; oy++) {
+      for (int ox = -3; ox <= 3; ox++) {
+        ivec2 sp = vTileOrg + ((lp + ivec2(ox, oy)) & 127);
+        vec4 st = texelFetch(uAtlas, sp, 0);
+        if (st.r <= 1e-8 && st.b <= 1e-8) continue;
+        vec4 fl = texelFetch(uFlow, sp, 0);
+        vec2 off = vec2(float(ox), float(oy));
+        if (st.r > 1e-8) {
+          vec2 p = off + fl.xy;
+          a0 += st.r * boxW(p.x, uS) * boxW(p.y, uS);
+        }
+        if (st.b > 1e-8) {
+          vec2 p = off + fl.zw;
+          a1 += st.b * boxW(p.x, uS) * boxW(p.y, uS);
+        }
+      }
+    }
+    outAtlas = vec4(a0, 0.0, a1, 0.0);
+  }`;
+
+  // Separable Gaussian blur (sigma = 9) for 256x256 world food F -> F_eff
+  const FS_BLUR_WORLD = `#version 300 es
+  precision highp float;
+  uniform sampler2D uSrc;
+  uniform ivec2 uDir;
+  uniform float uInv2s2;
+  in vec2 vUv;
+  out vec4 outVal;
+  void main() {
+    ivec2 c = ivec2(floor(gl_FragCoord.xy));
+    float sum = 0.0, wsum = 0.0;
+    for (int i = -24; i <= 24; i++) {
+      float fi = float(i);
+      float w = exp(-fi * fi * uInv2s2);
+      sum += texelFetch(uSrc, (c + uDir * i) & 255, 0).r * w;
+      wsum += w;
+    }
+    outVal = vec4(clamp(sum / wsum, 0.0, 1.0), 0.0, 0.0, 1.0);
+  }`;
+
+  // World food PDE update (uniform OR smooth 2-biome cosine West/East!)
+  const FS_FOOD_STEP = `#version 300 es
+  precision highp float;
+  uniform sampler2D uFood;
+  uniform sampler2D uWorldMass;
+  uniform float uDt;
+  uniform float uRfW;
+  uniform float uRfE;
+  uniform int uTwoBiome;
+  uniform float uDF;
+  uniform float uKappa;
+  in vec2 vUv;
+  out vec4 outFood;
+  void main() {
+    ivec2 c = ivec2(floor(gl_FragCoord.xy));
+    float fC = texelFetch(uFood, c, 0).r;
+    float fL = texelFetch(uFood, (c + ivec2(-1, 0)) & 255, 0).r;
+    float fR = texelFetch(uFood, (c + ivec2( 1, 0)) & 255, 0).r;
+    float fU = texelFetch(uFood, (c + ivec2( 0,-1)) & 255, 0).r;
+    float fD = texelFetch(uFood, (c + ivec2( 0, 1)) & 255, 0).r;
+    float lap = fL + fR + fU + fD - 4.0 * fC;
+    float mw = texelFetch(uWorldMass, c, 0).b;
+    float rf = uRfW;
+    if (uTwoBiome == 1) {
+      int x = c.x;
+      int d0 = (x < 128) ? x : (256 - x);
+      int d1 = abs(x - 128);
+      float tE = (x >= 128) ? 1.0 : 0.0;
+      if (d0 < 8)      tE = 0.5 * (1.0 - cos(3.14159265 * (float(x < 128 ? 8 - x : 8 + (256 - x)) / 16.0)));
+      else if (d1 < 8) tE = 0.5 * (1.0 - cos(3.14159265 * (float(x - 120) / 16.0)));
+      rf = mix(uRfW, uRfE, tE);
+    }
+    float fn = clamp(fC + uDt * (rf * (1.0 - fC) + uDF * lap - uKappa * mw * fC), 0.0, 1.0);
+    outFood = vec4(fn, 0.0, 0.0, 1.0);
+  }`;
+
+  // Clamp food after starvation additive food-return pass
+  const FS_FOOD_ADD = `#version 300 es
+  precision highp float;
+  uniform sampler2D uFood;
+  uniform sampler2D uDelta;
+  in vec2 vUv;
+  out vec4 outFood;
+  void main() {
+    ivec2 c = ivec2(floor(gl_FragCoord.xy));
+    float f = texelFetch(uFood, c, 0).r + texelFetch(uDelta, c, 0).r;
+    outFood = vec4(clamp(f, 0.0, 1.0), 0.0, 0.0, 1.0);
+  }`;
+
+  // Separable Gaussian blur (sigma = 9) inside each 128x128 tile for homeostasis A_bar
+  const FS_BLUR_TILE = `#version 300 es
+  precision highp float;
+  uniform sampler2D uSrc;
+  uniform ivec2 uDir;
+  uniform float uInv2s2;
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outBar;
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    vec2 sum = vec2(0.0);
+    float wsum = 0.0;
+    for (int i = -24; i <= 24; i++) {
+      float fi = float(i);
+      float w = exp(-fi * fi * uInv2s2);
+      vec4 v = texelFetch(uSrc, vTileOrg + ((lp + uDir * i) & 127), 0);
+      sum += vec2(v.r, v.b) * w;
+      wsum += w;
+    }
+    vec2 b = max(sum / wsum, vec2(0.0));
+    outBar = vec4(b.x, 0.0, b.y, 0.0);
+  }`;
+
+  // Per-organism Ecology (Allee + Stoichiometric Homeostasis + F_eff gather + decay)
+  const FS_ECO_TILE = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAtlas;
+  uniform sampler2D uAbar;
+  uniform sampler2D uFeff;
+  uniform sampler2D uOriginTex;
+  uniform float uDt;
+  uniform float uEta;
+  uniform float uMu;
+  uniform float uM0sq;
+  uniform float uHomeoP;
+  uniform float uMmax;
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outAtlas;
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    ivec2 p = vTileOrg + lp;
+    vec4 st = texelFetch(uAtlas, p, 0);
+    float a0 = st.r, a1 = st.b;
+    float m = a0 + a1;
+    if (m <= 1e-7) { outAtlas = vec4(0.0); return; }
+    vec2 org = texelFetch(uOriginTex, ivec2(vSlot, 0), 0).rg;
+    ivec2 wp = (ivec2(round(org)) + lp) & 255;
+    float fe = texelFetch(uFeff, wp, 0).r;
+    float gate = (m * m) / (m * m + uM0sq);
+    vec4 ab = texelFetch(uAbar, p, 0);
+    float mb = ab.r + ab.b;
+    float h0 = 1.0, h1 = 1.0;
+    if (mb > 1e-6) {
+      h0 = pow(clamp((0.5 * mb) / (ab.r + 0.05 * mb), 0.1, 2.5), uHomeoP);
+      h1 = pow(clamp((0.5 * mb) / (ab.b + 0.05 * mb), 0.1, 2.5), uHomeoP);
+    }
+    float n0 = a0 + uDt * (uEta * fe * gate * h0 * a0 - uMu * a0);
+    float n1 = a1 + uDt * (uEta * fe * gate * h1 * a1 - uMu * a1);
+    n0 = (n0 < 1e-6) ? 0.0 : min(n0, uMmax);
+    n1 = (n1 < 1e-6) ? 0.0 : min(n1, uMmax);
+    outAtlas = vec4(n0, 0.0, n1, 0.0);
+  }`;
+
+  // GPU 2-stage circular COM reduction: 1024x1024 -> 64x64 (8x8 per tile) -> 8x8 (1 px per org!)
+  const FS_COM_RED1 = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAtlas;
+  in vec2 vUv;
+  out vec4 outMom;
+  void main() {
+    ivec2 o = ivec2(floor(gl_FragCoord.xy)); // 0..63
+    ivec2 tile = o >> 3;                     // 0..7
+    ivec2 sub  = o & 7;                      // 0..7
+    ivec2 base = tile * 128 + sub * 16;
+    const float k = 6.28318530718 / 128.0;
+    vec4 acc = vec4(0.0);
+    for (int dy = 0; dy < 16; dy++) {
+      int y = sub.y * 16 + dy;
+      float cy = cos(float(y) * k), sy = sin(float(y) * k);
+      for (int dx = 0; dx < 16; dx++) {
+        int x = sub.x * 16 + dx;
+        vec4 a = texelFetch(uAtlas, base + ivec2(dx, dy), 0);
+        float m = a.r + a.b;
+        if (m <= 1e-7) continue;
+        acc.x += m * cos(float(x) * k);
+        acc.y += m * sin(float(x) * k);
+        acc.z += m * cy;
+        acc.w += m * sy;
+      }
+    }
+    outMom = acc;
+  }`;
+
+  const FS_COM_RED2 = `#version 300 es
+  precision highp float;
+  uniform sampler2D uRed1;
+  in vec2 vUv;
+  out vec4 outMom;
+  void main() {
+    ivec2 tile = ivec2(floor(gl_FragCoord.xy)); // 0..7
+    ivec2 base = tile * 8;
+    vec4 acc = vec4(0.0);
+    for (int dy = 0; dy < 8; dy++) {
+      for (int dx = 0; dx < 8; dx++) {
+        acc += texelFetch(uRed1, base + ivec2(dx, dy), 0);
+      }
+    }
+    outMom = acc;
+  }`;
+
+  // Exact integer pixel roll inside each tile for recentring
+  const FS_ROLL_TILE = `#version 300 es
+  precision highp float;
+  uniform sampler2D uAtlas;
+  uniform sampler2D uShiftTex; // 64 x 1 RGBA32F: (dx, dy, 0, 0)
+  flat in int vSlot;
+  flat in ivec2 vTileOrg;
+  in vec2 vLocalPx;
+  out vec4 outAtlas;
+  void main() {
+    ivec2 lp = clamp(ivec2(floor(vLocalPx)), ivec2(0), ivec2(127));
+    vec2 sh = texelFetch(uShiftTex, ivec2(vSlot, 0), 0).rg;
+    ivec2 src = (lp + ivec2(round(sh))) & 127;
+    outAtlas = texelFetch(uAtlas, vTileOrg + src, 0);
+  }`;
+
+  // Crisp HDR Translucent Display Shader (matches web/index.html Bio HDR + Lenia Jet + Lineage + Morph!)
+  const FS_RENDER = `#version 300 es
+  precision highp float;
+  uniform sampler2D uWorldA;
+  uniform sampler2D uWorldMeta;
+  uniform sampler2D uFood;
+  uniform int uLens;        // 0=Bio HDR, 1=Lenia Jet, 2=Lineage, 3=Morph
+  uniform int uSmooth;
+  uniform int uTwoBiome;
+  uniform vec2 uCamCenter;
+  uniform float uZoom;
+  in vec2 vUv;
+  out vec4 fragColor;
+
+  vec4 catmullW(float f) {
+    float f2 = f * f, f3 = f2 * f;
+    return vec4(-0.5*f + f2 - 0.5*f3, 1.0 - 2.5*f2 + 1.5*f3, 0.5*f + 2.0*f2 - 1.5*f3, -0.5*f2 + 0.5*f3);
+  }
+  vec4 sampleCubic(sampler2D tex, vec2 uv) {
+    vec2 p = uv * 256.0 - 0.5;
+    vec2 i = floor(p), f = p - i;
+    vec4 wx = catmullW(f.x), wy = catmullW(f.y);
+    vec4 sum = vec4(0.0);
+    for (int y = -1; y <= 2; y++) {
+      float w_y = (y == -1) ? wy.x : (y == 0 ? wy.y : (y == 1 ? wy.z : wy.w));
+      for (int x = -1; x <= 2; x++) {
+        float w_x = (x == -1) ? wx.x : (x == 0 ? wx.y : (x == 1 ? wx.z : wx.w));
+        sum += texture(tex, (i + vec2(float(x), float(y)) + 0.5) / 256.0) * (w_x * w_y);
+      }
+    }
+    return max(sum, vec4(0.0));
+  }
+  vec3 bioRamp(float a, vec3 deepC, vec3 midC, vec3 coreC) {
+    float t = 1.0 - exp(-1.15 * max(a, 0.0));
+    float contour = 1.0 + 0.06 * sin(a * 8.5) * smoothstep(0.15, 0.65, a) * (1.0 - t * 0.5);
+    vec3 c1 = mix(deepC, midC, smoothstep(0.0, 0.55, t));
+    vec3 c2 = mix(c1, coreC, smoothstep(0.48, 0.96, t));
+    return c2 * (t * 1.38) * contour;
+  }
+  vec3 leniaJet(float m) {
+    float t = clamp(1.0 - exp(-0.92 * max(m, 0.0)), 0.0, 1.0);
+    float tj = clamp(t * 0.96, 0.0, 0.90);
+    float r = clamp(1.5 - abs(4.0 * tj - 3.0), 0.0, 1.0) * 0.93;
+    float g = clamp(1.5 - abs(4.0 * tj - 2.0), 0.0, 1.0);
+    float b = clamp(1.5 - abs(4.0 * tj - 1.0), 0.0, 1.0);
+    return vec3(r, g, b) * smoothstep(0.008, 0.10, m);
+  }
+  vec3 hsv2rgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+  }
+  void main() {
+    vec2 wUv = fract(uCamCenter + (vUv - 0.5) / uZoom);
+    vec4 A = (uSmooth == 1) ? sampleCubic(uWorldA, wUv) : texture(uWorldA, wUv);
+    float F = texture(uFood, wUv).r;
+    float a0 = A.r, a1 = A.g, m = a0 + a1;
+
+    vec3 col = vec3(0.014, 0.020, 0.032);
+    float fVis = pow(clamp(F, 0.0, 1.0), 1.3);
+    if (uTwoBiome == 1) {
+      float east = step(0.5, wUv.x);
+      col += mix(vec3(0.012, 0.068, 0.130), vec3(0.012, 0.155, 0.105), east) * fVis * 0.85;
+      if (abs(wUv.x - 0.5) < 0.003 || wUv.x < 0.002 || wUv.x > 0.998) col += vec3(0.06, 0.09, 0.11);
+    } else {
+      col += vec3(0.012, 0.130, 0.110) * fVis * 0.82;
+    }
+
+    if (m > 0.004) {
+      vec4 rawMeta = texture(uWorldMeta, wUv);
+      float rawM = max(texture(uWorldA, wUv).b, 1e-5);
+      vec4 meta = rawMeta / rawM; // (lineageHue, thetaNorm, RrelNorm, h10Norm)
+      if (uLens == 0) {
+        // Bio HDR: warm coral-amber cap (A0) + electric cyan-emerald core (A1)
+        vec3 c0 = bioRamp(a0, vec3(0.45, 0.10, 0.04), vec3(1.00, 0.48, 0.14), vec3(1.00, 0.90, 0.65));
+        vec3 c1 = bioRamp(a1, vec3(0.03, 0.24, 0.36), vec3(0.12, 0.78, 0.88), vec3(0.75, 0.98, 1.00));
+        col += c0 + c1;
+      } else if (uLens == 1) {
+        col = mix(col, leniaJet(m), smoothstep(0.008, 0.08, m));
+      } else if (uLens == 2) {
+        // Exact Founder Lineage Color (zero genetic leakage!)
+        vec3 base = hsv2rgb(vec3(fract(meta.r), 0.82, 0.95));
+        vec3 deep = base * 0.32;
+        vec3 core = mix(base, vec3(1.0), 0.58);
+        col += bioRamp(m * 0.85, deep, base, core);
+      } else {
+        // Morphology Lens: R=h10 (polyp/dipole), G=theta_A (density), B=1-R_rel (compact dart)
+        vec3 mc = clamp(vec3(meta.a, meta.g, 1.0 - meta.b), 0.08, 1.0);
+        col += bioRamp(m * 0.85, mc * 0.28, mc, mix(mc, vec3(1.0), 0.55));
+      }
+    }
+    col = col / (1.0 + 0.12 * col);
+    fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.95)), 1.0);
+  }`;
+
+  // =========================================================================
+  // Compile Programs & Allocate GPU Buffers
+  // =========================================================================
+  let progScatterM, progScatterMeta, progFFT, progDust, progKmul, progGrowth,
+      progWorldGrad, progFlow, progAdv, progBlurW, progFood, progFoodAdd,
+      progBlurT, progEco, progCom1, progCom2, progRoll, progRender;
+  try {
+    progScatterM    = createProg(VS_SCATTER, FS_SCATTER_MASS);
+    progScatterMeta = createProg(VS_SCATTER, FS_SCATTER_META);
+    progFFT         = createProg(VS_TILE, FS_FFT_1D);
+    progDust        = createProg(VS_TILE, FS_DUST_PACK);
+    progKmul        = createProg(VS_TILE, FS_KMUL);
+    progGrowth      = createProg(VS_TILE, FS_GROWTH);
+    progWorldGrad   = createProg(VS_QUAD, FS_WORLD_GRAD);
+    progFlow        = createProg(VS_TILE, FS_FLOW_TILE);
+    progAdv         = createProg(VS_TILE, FS_ADVECT_TILE);
+    progBlurW       = createProg(VS_QUAD, FS_BLUR_WORLD);
+    progFood        = createProg(VS_QUAD, FS_FOOD_STEP);
+    progFoodAdd     = createProg(VS_QUAD, FS_FOOD_ADD);
+    progBlurT       = createProg(VS_TILE, FS_BLUR_TILE);
+    progEco         = createProg(VS_TILE, FS_ECO_TILE);
+    progCom1        = createProg(VS_QUAD, FS_COM_RED1);
+    progCom2        = createProg(VS_QUAD, FS_COM_RED2);
+    progRoll        = createProg(VS_TILE, FS_ROLL_TILE);
+    progRender      = createProg(VS_QUAD, FS_RENDER);
+  } catch (e) { showError('Shader compile error: ' + e.message); return; }
+
+  // Fullscreen quad VAO
+  const quadVao = gl.createVertexArray();
+  gl.bindVertexArray(quadVao);
+  const quadVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  // Instanced alive-tile VAO (64 max instances)
+  const tileVao = gl.createVertexArray();
+  gl.bindVertexArray(tileVao);
+  const unitQuadVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, unitQuadVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,0, 1,0, 0,1, 1,1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const slotInstVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, slotInstVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, MAX_ORGS * 4, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(1, 1);
+
+  // Instanced scatter VAO (4 * MAX_ORGS wrapped quads)
+  const scatVao = gl.createVertexArray();
+  gl.bindVertexArray(scatVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, unitQuadVbo);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  const scatInstVbo = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, scatInstVbo);
+  gl.bufferData(gl.ARRAY_BUFFER, MAX_ORGS * 4 * 4 * 4, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+  gl.vertexAttribDivisor(1, 1);
+  gl.bindVertexArray(null);
+
+  // Textures & FBOs
+  const texA       = [makeTex(ATLAS_W, ATLAS_H), makeTex(ATLAS_W, ATLAS_H)];
+  const fboA       = [makeFBO(texA[0]), makeFBO(texA[1])];
+  const texFft     = [makeTex(ATLAS_W, ATLAS_H), makeTex(ATLAS_W, ATLAS_H)];
+  const fboFft     = [makeFBO(texFft[0]), makeFBO(texFft[1])];
+  const texConvA   = makeTex(ATLAS_W, ATLAS_H);
+  const texConvB   = makeTex(ATLAS_W, ATLAS_H);
+  const fboConvAB  = makeFBO([texConvA, texConvB]);
+  const fboConvA   = makeFBO(texConvA);
+  const fboConvB   = makeFBO(texConvB);
+  const texU       = makeTex(ATLAS_W, ATLAS_H);
+  const fboU       = makeFBO(texU);
+  const texFlow    = makeTex(ATLAS_W, ATLAS_H);
+  const fboFlow    = makeFBO(texFlow);
+  const texKfft    = makeTex(ATLAS_W, ATLAS_H); // Real FFT of all 4 kernels (K00, K01, K10, K11)
+  const fboKfft    = makeFBO(texKfft);
+
+  // Single-tile kernel FFT scratch (128x128) — only runs on spawn/mutation!
+  const texKtmp    = [makeTex(T_N, T_N), makeTex(T_N, T_N)];
+  const fboKtmp    = [makeFBO(texKtmp[0]), makeFBO(texKtmp[1])];
+
+  // World textures (256x256)
+  const texWorldA    = makeTex(W_N, W_N, true);
+  const fboWorldA    = makeFBO(texWorldA);
+  const texWorldMeta = makeTex(W_N, W_N, true);
+  const fboWorldMeta = makeFBO(texWorldMeta);
+  const texWorldMG   = makeTex(W_N, W_N);
+  const fboWorldMG   = makeFBO(texWorldMG);
+  const texFood      = [makeTex(W_N, W_N, true), makeTex(W_N, W_N, true)];
+  const fboFood      = [makeFBO(texFood[0]), makeFBO(texFood[1])];
+  const texFoodTmp   = makeTex(W_N, W_N);
+  const fboFoodTmp   = makeFBO(texFoodTmp);
+  const texFeff      = makeTex(W_N, W_N);
+  const fboFeff      = makeFBO(texFeff);
+  const texFoodDelta = makeTex(W_N, W_N);
+
+  // Reduction & Data textures
+  const texCom1    = makeTex(64, 64);
+  const fboCom1    = makeFBO(texCom1);
+  const texCom2    = makeTex(8, 8);
+  const fboCom2    = makeFBO(texCom2);
+  const texGenome  = makeTex(MAX_ORGS, 5, false, gl.CLAMP_TO_EDGE);
+  const texOrigin  = makeTex(MAX_ORGS, 1, false, gl.CLAMP_TO_EDGE);
+  const texShift   = makeTex(MAX_ORGS, 1, false, gl.CLAMP_TO_EDGE);
+  const texMeta    = makeTex(MAX_ORGS, 1, false, gl.CLAMP_TO_EDGE);
+
+  // =========================================================================
+  // Simulation State
+  // =========================================================================
+  let aCur = 0, fCur = 0;
+  let stepCount = 0;
+  let nextOrgId = 1;
+  let totalBirths = 0, totalStarve = 0, maxGenSeen = 0;
+  let selectedOrgId = -1;
+
+  const cfg = {
+    enableMutation: true,
+    mutSigma: 0.08,
+    mutGenes: 3,
+    relativeStarve: true,
+    twoBiome: true,
+    rF_W: 0.0025,
+    rF_E: 0.0085,
+    spf: 2,
+    lens: 0,
+    tool: 'inspect',
+    showBoxes: false,
+    smooth: true,
+    paused: false
+  };
+
+  let camCenter = [0.5, 0.5];
+  let camZoom = 1.0;
+
+  const orgs = new Array(MAX_ORGS).fill(null);
+  const activeSlotBuf = new Float32Array(MAX_ORGS);
+  const scatInstBuf = new Float32Array(MAX_ORGS * 4 * 4);
+  let nAlive = 0, nScat = 0;
+
+  const genomeData = new Float32Array(MAX_ORGS * 5 * 4);
+  const originData = new Float32Array(MAX_ORGS * 4);
+  const shiftData  = new Float32Array(MAX_ORGS * 4);
+  const metaData   = new Float32Array(MAX_ORGS * 4);
+  const comReadBuf = new Float32Array(8 * 8 * 4);
+  const tileReadBuf = new Float32Array(ATLAS_W * ATLAS_H * 4);
+  const foodDeltaBuf = new Float32Array(W_N * W_N * 4);
+
+  // History for sparkline chart
+  const history = [];
+
+  // =========================================================================
+  // Per-Organism Kernel Spectrum Builder (CPU radial eval + exact 128x128 FFT)
+  // =========================================================================
+  // Fast 1D radix-2 JS FFT (N = 128) for building a single organism's 4 real kernel FFTs on spawn/mutation!
+  const COS128 = new Float32Array(128), SIN128 = new Float32Array(128);
+  for (let i = 0; i < 128; i++) {
+    COS128[i] = Math.cos(6.28318530718 * i / 128);
+    SIN128[i] = Math.sin(6.28318530718 * i / 128);
+  }
+  function fft1d_128(re, im) {
+    // Bit-reversal
+    for (let i = 1, j = 0; i < 128; i++) {
+      let bit = 64;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        let t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    for (let len = 2; len <= 128; len <<= 1) {
+      const half = len >> 1, step = 128 / len;
+      for (let i = 0; i < 128; i += len) {
+        for (let k = 0; k < half; k++) {
+          const wr = COS128[k * step], wi = -SIN128[k * step];
+          const u = i + k, v = u + half;
+          const tr = wr * re[v] - wi * im[v];
+          const ti = wr * im[v] + wi * re[v];
+          re[v] = re[u] - tr; im[v] = im[u] - ti;
+          re[u] += tr; im[u] += ti;
+        }
+      }
+    }
+  }
+  const kRe2d = new Float32Array(T_N * T_N), kIm2d = new Float32Array(T_N * T_N);
+  const kRowRe = new Float32Array(T_N), kRowIm = new Float32Array(T_N);
+  const kPackRGBA = new Float32Array(T_N * T_N * 4);
+
+  function uploadOrgKernels(slot, g) {
+    for (let k = 0; k < 4; k++) {
+      const ks = g.kernels[k];
+      const Rk = ks.R_rel * g.R;
+      const inv2w2 = 1.0 / (2.0 * ks.ring_w * ks.ring_w);
+      kRe2d.fill(0); kIm2d.fill(0);
+      let sum = 0.0;
+      const maxR = Math.min(60, Math.ceil(Rk));
+      for (let dy = -maxR; dy <= maxR; dy++) {
+        const y = dy & 127;
+        for (let dx = -maxR; dx <= maxR; dx++) {
+          const dist = Math.hypot(dx, dy);
+          if (dist >= Rk) continue;
+          const rn = dist / Rk;
+          const d = rn - ks.ring_r;
+          const v = Math.exp(-d * d * inv2w2);
+          kRe2d[y * 128 + (dx & 127)] = v;
+          sum += v;
+        }
+      }
+      if (sum > 1e-12) {
+        const inv = 1.0 / sum;
+        for (let i = 0; i < 16384; i++) kRe2d[i] *= inv;
+      }
+      // 2D FFT (rows then cols) — radially symmetric so Im === 0!
+      for (let y = 0; y < 128; y++) {
+        const off = y * 128;
+        for (let x = 0; x < 128; x++) { kRowRe[x] = kRe2d[off + x]; kRowIm[x] = 0; }
+        fft1d_128(kRowRe, kRowIm);
+        for (let x = 0; x < 128; x++) { kRe2d[off + x] = kRowRe[x]; kIm2d[off + x] = kRowIm[x]; }
+      }
+      for (let x = 0; x < 128; x++) {
+        for (let y = 0; y < 128; y++) { kRowRe[y] = kRe2d[y * 128 + x]; kRowIm[y] = kIm2d[y * 128 + x]; }
+        fft1d_128(kRowRe, kRowIm);
+        for (let y = 0; y < 128; y++) kPackRGBA[(y * 128 + x) * 4 + k] = kRowRe[y];
+      }
+    }
+    const tx = (slot & 7) * 128, ty = (slot >> 3) * 128;
+    gl.bindTexture(gl.TEXTURE_2D, texKfft);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, tx, ty, 128, 128, gl.RGBA, gl.FLOAT, kPackRGBA);
+  }
+
+  function uploadTilePixels(slot, rgbaFloat) {
+    const tx = (slot & 7) * 128, ty = (slot >> 3) * 128;
+    gl.bindTexture(gl.TEXTURE_2D, texA[aCur]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, tx, ty, 128, 128, gl.RGBA, gl.FLOAT, rgbaFloat);
+  }
+
+  function syncInstanceAndDataTextures() {
+    nAlive = 0; nScat = 0;
+    for (let i = 0; i < MAX_ORGS; i++) {
+      const o = orgs[i];
+      if (!o || !o.alive) continue;
+      activeSlotBuf[nAlive++] = i;
+      for (let w = 0; w < 4; w++) {
+        const base = nScat * 4;
+        scatInstBuf[base + 0] = i;
+        scatInstBuf[base + 1] = o.ox;
+        scatInstBuf[base + 2] = o.oy;
+        scatInstBuf[base + 3] = w;
+        nScat++;
+      }
+      originData[i * 4 + 0] = o.ox;
+      originData[i * 4 + 1] = o.oy;
+      const g = o.genome;
+      for (let k = 0; k < 4; k++) {
+        const off = (k * MAX_ORGS + i) * 4;
+        genomeData[off + 0] = g.kernels[k].mu;
+        genomeData[off + 1] = 1.0 / (2.0 * g.kernels[k].sigma * g.kernels[k].sigma);
+        genomeData[off + 2] = g.kernels[k].h;
+        genomeData[off + 3] = 0;
+      }
+      const foff = (4 * MAX_ORGS + i) * 4;
+      genomeData[foff + 0] = g.flow_scale;
+      genomeData[foff + 1] = g.rep_scale;
+      genomeData[foff + 2] = 1.0 / Math.max(g.theta_A, 1e-4);
+      genomeData[foff + 3] = g.n_steric;
+
+      const rrAvg = 0.25 * (g.kernels[0].R_rel + g.kernels[1].R_rel + g.kernels[2].R_rel + g.kernels[3].R_rel);
+      metaData[i * 4 + 0] = ((o.founderId - 1) * 0.6180339887) % 1.0;
+      metaData[i * 4 + 1] = clamp((g.theta_A - 1.4) / 1.1, 0, 1);
+      metaData[i * 4 + 2] = clamp((rrAvg - 0.60) / 0.40, 0, 1);
+      metaData[i * 4 + 3] = clamp((g.kernels[2].h - 0.70) / 0.70, 0, 1);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, slotInstVbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, activeSlotBuf.subarray(0, nAlive));
+    gl.bindBuffer(gl.ARRAY_BUFFER, scatInstVbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, scatInstBuf.subarray(0, nScat * 4));
+
+    gl.bindTexture(gl.TEXTURE_2D, texOrigin);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAX_ORGS, 1, gl.RGBA, gl.FLOAT, originData);
+    gl.bindTexture(gl.TEXTURE_2D, texGenome);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAX_ORGS, 5, gl.RGBA, gl.FLOAT, genomeData);
+    gl.bindTexture(gl.TEXTURE_2D, texMeta);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAX_ORGS, 1, gl.RGBA, gl.FLOAT, metaData);
+  }
+
+  function findFreeSlot() {
+    for (let i = 0; i < MAX_ORGS; i++) if (!orgs[i] || !orgs[i].alive) return i;
+    return -1;
+  }
+
+  const tmpTileRGBA = new Float32Array(T_N * T_N * 4);
+  function spawnOrg(g, ox, oy, parentId, founderId, generation, rgbaPixels) {
+    const slot = findFreeSlot();
+    if (slot < 0) return -1;
+    const id = nextOrgId++;
+    const fId = founderId > 0 ? founderId : id;
+    const o = {
+      slot, alive: true, id, parentId, founderId: fId, generation, birthStep: stepCount,
+      ox: ox & 255, oy: oy & 255, genome: cloneGenome(g),
+      multiCompSteps: 0, starveSteps: 0, lastMass: 0, peakMass: 0,
+      hasPrev: false, prevWx: (ox + 64) & 255, prevWy: (oy + 64) & 255,
+      vx: 0, vy: 0, cleanSteps: 0, lastSpeed: 0
+    };
+    if (generation > maxGenSeen) maxGenSeen = generation;
+    orgs[slot] = o;
+    uploadOrgKernels(slot, o.genome);
+    uploadTilePixels(slot, rgbaPixels);
+    let m = 0;
+    for (let i = 0; i < 16384; i++) m += rgbaPixels[i * 4] + rgbaPixels[i * 4 + 2];
+    o.lastMass = m; o.peakMass = m;
+    return slot;
+  }
+
+  function seedMedusaAt(g, wx, wy, ang, founderId = 0) {
+    tmpTileRGBA.fill(0);
+    const radius = 5.5, amp = 0.9, rblob = radius * 0.7;
+    const dx = Math.cos(ang) * radius * 0.65, dy = Math.sin(ang) * radius * 0.65;
+    const rad = Math.ceil(rblob * 2.5), inv2r2 = 1.0 / (2.0 * rblob * rblob);
+    for (let c = 0; c < 2; c++) {
+      const bcx = 64 + (c === 0 ? dx : -dx), bcy = 64 + (c === 0 ? dy : -dy);
+      for (let jy = -rad; jy <= rad; jy++) {
+        for (let jx = -rad; jx <= rad; jx++) {
+          const v = amp * Math.exp(-(jx * jx + jy * jy) * inv2r2);
+          const tx = (Math.round(bcx) + jx) & 127;
+          const ty = (Math.round(bcy) + jy) & 127;
+          tmpTileRGBA[(ty * 128 + tx) * 4 + (c === 0 ? 0 : 2)] += v;
+        }
+      }
+    }
+    const nrad = Math.ceil(radius);
+    for (let c = 0; c < 2; c++) {
+      for (let jy = -nrad; jy <= nrad; jy++) {
+        for (let jx = -nrad; jx <= nrad; jx++) {
+          if (jx * jx + jy * jy <= nrad * nrad) {
+            const idx = (((64 + jy) & 127) * 128 + ((64 + jx) & 127)) * 4 + (c === 0 ? 0 : 2);
+            tmpTileRGBA[idx] *= (0.85 + 0.30 * rand01());
+          }
+        }
+      }
+    }
+    const ox = (Math.round(wx) - 64) & 255, oy = (Math.round(wy) - 64) & 255;
+    return spawnOrg(g, ox, oy, 0, founderId, 0, tmpTileRGBA);
+  }
+
+  // =========================================================================
+  // GPU Step Pipeline
+  // =========================================================================
+  function bindTex(unit, tex) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); }
+  function drawQuad() { gl.bindVertexArray(quadVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  function drawAliveTiles() {
+    if (nAlive === 0) return;
+    gl.bindVertexArray(tileVao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nAlive);
+  }
+
+  function runTiledFFT2D(srcTex, dstFbo, dstTex, dir) {
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.useProgram(progFFT);
+    gl.uniform1i(gl.getUniformLocation(progFFT, 'uSrc'), 0);
+    gl.uniform1f(gl.getUniformLocation(progFFT, 'uDir'), dir);
+
+    let ping = srcTex, curIdx = 0;
+    // X stages 0..6
+    gl.uniform1i(gl.getUniformLocation(progFFT, 'uAxis'), 0);
+    for (let s = 0; s < T_LOG2; s++) {
+      const targetIdx = (s === 0) ? 0 : (1 - curIdx);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboFft[targetIdx]);
+      bindTex(0, ping);
+      gl.uniform1i(gl.getUniformLocation(progFFT, 'uStage'), s);
+      gl.uniform1f(gl.getUniformLocation(progFFT, 'uScale'), (dir < 0 && s === T_LOG2 - 1) ? (1.0 / T_N) : 1.0);
+      drawAliveTiles();
+      ping = texFft[targetIdx];
+      curIdx = targetIdx;
+    }
+    // Y stages 0..6
+    gl.uniform1i(gl.getUniformLocation(progFFT, 'uAxis'), 1);
+    for (let s = 0; s < T_LOG2; s++) {
+      const last = (s === T_LOG2 - 1);
+      const targetIdx = 1 - curIdx;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, last ? dstFbo : fboFft[targetIdx]);
+      bindTex(0, ping);
+      gl.uniform1i(gl.getUniformLocation(progFFT, 'uStage'), s);
+      gl.uniform1f(gl.getUniformLocation(progFFT, 'uScale'), (dir < 0 && last) ? (1.0 / T_N) : 1.0);
+      drawAliveTiles();
+      ping = last ? dstTex : texFft[targetIdx];
+      curIdx = targetIdx;
+    }
+  }
+
+  function scatterWorldMass() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboWorldA);
+    gl.viewport(0, 0, W_N, W_N);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (nScat === 0) return;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(progScatterM);
+    bindTex(0, texA[aCur]);
+    gl.uniform1i(gl.getUniformLocation(progScatterM, 'uAtlas'), 0);
+    gl.bindVertexArray(scatVao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nScat);
+    gl.disable(gl.BLEND);
+  }
+
+  function scatterWorldMeta() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboWorldMeta);
+    gl.viewport(0, 0, W_N, W_N);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (nScat === 0) return;
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.useProgram(progScatterMeta);
+    bindTex(0, texA[aCur]);
+    bindTex(1, texMeta);
+    gl.uniform1i(gl.getUniformLocation(progScatterMeta, 'uAtlas'), 0);
+    gl.uniform1i(gl.getUniformLocation(progScatterMeta, 'uMetaTex'), 1);
+    gl.bindVertexArray(scatVao);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nScat);
+    gl.disable(gl.BLEND);
+  }
+
+  function gpuRecenterAll() {
+    if (nAlive === 0) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboCom1);
+    gl.viewport(0, 0, 64, 64);
+    gl.useProgram(progCom1);
+    bindTex(0, texA[aCur]);
+    gl.uniform1i(gl.getUniformLocation(progCom1, 'uAtlas'), 0);
+    drawQuad();
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboCom2);
+    gl.viewport(0, 0, 8, 8);
+    gl.useProgram(progCom2);
+    bindTex(0, texCom1);
+    gl.uniform1i(gl.getUniformLocation(progCom2, 'uRed1'), 0);
+    drawQuad();
+
+    gl.readPixels(0, 0, 8, 8, gl.RGBA, gl.FLOAT, comReadBuf);
+
+    let anyShift = false;
+    shiftData.fill(0);
+    const twoPiT = 6.28318530718 / T_N;
+    for (let i = 0; i < MAX_ORGS; i++) {
+      const o = orgs[i];
+      if (!o || !o.alive) continue;
+      const b = i * 4;
+      const cx_c = comReadBuf[b], cx_s = comReadBuf[b + 1], cy_c = comReadBuf[b + 2], cy_s = comReadBuf[b + 3];
+      if (cx_c * cx_c + cx_s * cx_s < 1e-12) continue;
+      let ax = Math.atan2(cx_s, cx_c); if (ax < 0) ax += 6.28318530718;
+      let ay = Math.atan2(cy_s, cy_c); if (ay < 0) ay += 6.28318530718;
+      const mx = Math.round(ax / twoPiT) & 127;
+      const my = Math.round(ay / twoPiT) & 127;
+      let dx = mx - 64; if (dx >= 64) dx -= 128; if (dx < -64) dx += 128;
+      let dy = my - 64; if (dy >= 64) dy -= 128; if (dy < -64) dy += 128;
+      if (dx !== 0 || dy !== 0) {
+        shiftData[i * 4 + 0] = dx;
+        shiftData[i * 4 + 1] = dy;
+        o.ox = (o.ox + dx) & 255;
+        o.oy = (o.oy + dy) & 255;
+        anyShift = true;
+      }
+    }
+    if (!anyShift) return;
+    gl.bindTexture(gl.TEXTURE_2D, texShift);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAX_ORGS, 1, gl.RGBA, gl.FLOAT, shiftData);
+    const nextA = 1 - aCur;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboA[nextA]);
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.useProgram(progRoll);
+    bindTex(0, texA[aCur]);
+    bindTex(1, texShift);
+    gl.uniform1i(gl.getUniformLocation(progRoll, 'uAtlas'), 0);
+    gl.uniform1i(gl.getUniformLocation(progRoll, 'uShiftTex'), 1);
+    drawAliveTiles();
+    aCur = nextA;
+    syncInstanceAndDataTextures();
+  }
+
+  function stepGPU() {
+    if (nAlive === 0) { stepCount++; return; }
+
+    // 1-2. Scatter world mass Mw + compute Sobel grad(Mw)
+    scatterWorldMass();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboWorldMG);
+    gl.viewport(0, 0, W_N, W_N);
+    gl.useProgram(progWorldGrad);
+    bindTex(0, texWorldA);
+    gl.uniform1i(gl.getUniformLocation(progWorldGrad, 'uWorldMass'), 0);
+    drawQuad();
+
+    // 3. Dust cut & per-organism tiled FFT -> U_i
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboU); // scratch hold for packed A
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.useProgram(progDust);
+    bindTex(0, texA[aCur]);
+    gl.uniform1i(gl.getUniformLocation(progDust, 'uAtlas'), 0);
+    drawAliveTiles();
+
+    // Forward FFT of A -> stored in texFft[1] via dstFbo = fboA[1 - aCur]
+    const scratchA = 1 - aCur;
+    runTiledFFT2D(texU, fboA[scratchA], texA[scratchA], 1.0);
+
+    // Multiply A_fft * K_fft -> (texConvA, texConvB)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboConvAB);
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.useProgram(progKmul);
+    bindTex(0, texA[scratchA]);
+    bindTex(1, texKfft);
+    gl.uniform1i(gl.getUniformLocation(progKmul, 'uAfft'), 0);
+    gl.uniform1i(gl.getUniformLocation(progKmul, 'uKfft'), 1);
+    drawAliveTiles();
+
+    // Inverse FFT of pair A and pair B
+    runTiledFFT2D(texConvA, fboConvA, texConvA, -1.0);
+    runTiledFFT2D(texConvB, fboConvB, texConvB, -1.0);
+
+    // Gaussian growth -> texU
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboU);
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.useProgram(progGrowth);
+    bindTex(0, texConvA);
+    bindTex(1, texConvB);
+    bindTex(2, texGenome);
+    gl.uniform1i(gl.getUniformLocation(progGrowth, 'uConvA'), 0);
+    gl.uniform1i(gl.getUniformLocation(progGrowth, 'uConvB'), 1);
+    gl.uniform1i(gl.getUniformLocation(progGrowth, 'uGenomeTex'), 2);
+    drawAliveTiles();
+
+    // 4. Per-organism steric flow on Mw
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFlow);
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.useProgram(progFlow);
+    bindTex(0, texU);
+    bindTex(1, texWorldMG);
+    bindTex(2, texGenome);
+    bindTex(3, texOrigin);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uU'), 0);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uWorldMG'), 1);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uGenomeTex'), 2);
+    gl.uniform1i(gl.getUniformLocation(progFlow, 'uOriginTex'), 3);
+    gl.uniform1f(gl.getUniformLocation(progFlow, 'uDt'), DT);
+    gl.uniform1f(gl.getUniformLocation(progFlow, 'uMaxDisp'), MAX_DISP);
+    drawAliveTiles();
+
+    // 5. Conservative 5x5 gather reintegration inside each tile
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboA[scratchA]);
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.useProgram(progAdv);
+    bindTex(0, texA[aCur]);
+    bindTex(1, texFlow);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uAtlas'), 0);
+    gl.uniform1i(gl.getUniformLocation(progAdv, 'uFlow'), 1);
+    gl.uniform1f(gl.getUniformLocation(progAdv, 'uS'), S_REINT);
+    drawAliveTiles();
+    aCur = scratchA;
+
+    // 6a. Post-flow world mass scatter + World food blur F -> F_eff + Food step
+    scatterWorldMass();
+    const inv2s2 = 1.0 / (2.0 * CIRC_R * CIRC_R);
+    gl.useProgram(progBlurW);
+    gl.uniform1i(gl.getUniformLocation(progBlurW, 'uSrc'), 0);
+    gl.uniform1f(gl.getUniformLocation(progBlurW, 'uInv2s2'), inv2s2);
+    gl.viewport(0, 0, W_N, W_N);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFoodTmp);
+    bindTex(0, texFood[fCur]);
+    gl.uniform2i(gl.getUniformLocation(progBlurW, 'uDir'), 1, 0);
+    drawQuad();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFeff);
+    bindTex(0, texFoodTmp);
+    gl.uniform2i(gl.getUniformLocation(progBlurW, 'uDir'), 0, 1);
+    drawQuad();
+
+    const nextF = 1 - fCur;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFood[nextF]);
+    gl.viewport(0, 0, W_N, W_N);
+    gl.useProgram(progFood);
+    bindTex(0, texFood[fCur]);
+    bindTex(1, texWorldA);
+    gl.uniform1i(gl.getUniformLocation(progFood, 'uFood'), 0);
+    gl.uniform1i(gl.getUniformLocation(progFood, 'uWorldMass'), 1);
+    gl.uniform1f(gl.getUniformLocation(progFood, 'uDt'), DT);
+    gl.uniform1f(gl.getUniformLocation(progFood, 'uRfW'), cfg.rF_W);
+    gl.uniform1f(gl.getUniformLocation(progFood, 'uRfE'), cfg.rF_E);
+    gl.uniform1i(gl.getUniformLocation(progFood, 'uTwoBiome'), cfg.twoBiome ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(progFood, 'uDF'), D_F);
+    gl.uniform1f(gl.getUniformLocation(progFood, 'uKappa'), KAPPA);
+    drawQuad();
+    fCur = nextF;
+
+    // 6b. Per-organism homeostasis blur (separable 1D Gaussian inside tile) + ecology
+    gl.useProgram(progBlurT);
+    gl.uniform1i(gl.getUniformLocation(progBlurT, 'uSrc'), 0);
+    gl.uniform1f(gl.getUniformLocation(progBlurT, 'uInv2s2'), inv2s2);
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboConvA);
+    bindTex(0, texA[aCur]);
+    gl.uniform2i(gl.getUniformLocation(progBlurT, 'uDir'), 1, 0);
+    drawAliveTiles();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboConvB);
+    bindTex(0, texConvA);
+    gl.uniform2i(gl.getUniformLocation(progBlurT, 'uDir'), 0, 1);
+    drawAliveTiles();
+
+    const ecoNext = 1 - aCur;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboA[ecoNext]);
+    gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+    gl.useProgram(progEco);
+    bindTex(0, texA[aCur]);
+    bindTex(1, texConvB);
+    bindTex(2, texFeff);
+    bindTex(3, texOrigin);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uAtlas'), 0);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uAbar'), 1);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uFeff'), 2);
+    gl.uniform1i(gl.getUniformLocation(progEco, 'uOriginTex'), 3);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uDt'), DT);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uEta'), ETA);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uMu'), MU_DECAY);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uM0sq'), ALLEE_M0 * ALLEE_M0);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uHomeoP'), HOMEO_P);
+    gl.uniform1f(gl.getUniformLocation(progEco, 'uMmax'), MMAX);
+    drawAliveTiles();
+    aCur = ecoNext;
+
+    stepCount++;
+    if (stepCount % RECENTER_L === 0) gpuRecenterAll();
+    if (stepCount % BOOKKEEP_L === 0) hostBookkeep();
+  }
+
+  // =========================================================================
+  // Exact Host Bookkeeping every L = 20 steps (Periodic Voronoi Split + W1f)
+  // =========================================================================
+  const labels = new Int32Array(T_N * T_N);
+  const queue  = new Int32Array(T_N * T_N);
+  const cmask  = new Uint8Array(T_N * T_N);
+  const bestD2 = new Float32Array(T_N * T_N);
+  const curD2  = new Float32Array(T_N * T_N);
+  const owner  = new Int32Array(T_N * T_N);
+  const edtTmp = new Float32Array(T_N * T_N);
+  const edtF1  = new Float32Array(3 * T_N);
+  const edtD1  = new Float32Array(3 * T_N);
+  const edtV   = new Int32Array(3 * T_N);
+  const edtZ   = new Float32Array(3 * T_N + 1);
+  const dx8 = [-1, 0, 1, -1, 1, -1, 0, 1];
+  const dy8 = [-1,-1,-1,  0, 0,  1, 1, 1];
+
+  function edt1d(f, d, n) {
+    let k = 0;
+    edtV[0] = 0; edtZ[0] = -1e30; edtZ[1] = 1e30;
+    for (let q = 1; q < n; q++) {
+      const fq = f[q];
+      let s;
+      while (true) {
+        const vk = edtV[k];
+        s = ((fq + q * q) - (f[vk] + vk * vk)) / (2 * (q - vk));
+        if (s <= edtZ[k]) { k--; if (k < 0) { k = 0; break; } }
+        else break;
+      }
+      k++; edtV[k] = q; edtZ[k] = s; edtZ[k + 1] = 1e30;
+    }
+    k = 0;
+    for (let q = 0; q < n; q++) {
+      while (edtZ[k + 1] < q) k++;
+      const dq = q - edtV[k];
+      d[q] = dq * dq + f[edtV[k]];
+    }
+  }
+  function periodicEdt2(mask, out) {
+    const T3 = 3 * T_N, INF = 1e20;
+    for (let y = 0; y < T_N; y++) {
+      const off = y * T_N;
+      for (let x = 0; x < T_N; x++) {
+        const v = mask[off + x] ? 0 : INF;
+        edtF1[x] = v; edtF1[x + T_N] = v; edtF1[x + 2 * T_N] = v;
+      }
+      edt1d(edtF1, edtD1, T3);
+      for (let x = 0; x < T_N; x++) edtTmp[off + x] = edtD1[x + T_N];
+    }
+    for (let x = 0; x < T_N; x++) {
+      for (let y = 0; y < T_N; y++) {
+        const v = edtTmp[y * T_N + x];
+        edtF1[y] = v; edtF1[y + T_N] = v; edtF1[y + 2 * T_N] = v;
+      }
+      edt1d(edtF1, edtD1, T3);
+      for (let y = 0; y < T_N; y++) out[y * T_N + x] = edtD1[y + T_N];
+    }
+  }
+
+  function hostBookkeep() {
+    // Find highest active row to minimize readPixels bytes!
+    let maxRow = -1;
+    const activeSlots = [];
+    for (let i = 0; i < MAX_ORGS; i++) {
+      if (orgs[i] && orgs[i].alive) {
+        activeSlots.push(i);
+        const r = i >> 3;
+        if (r > maxRow) maxRow = r;
+      }
+    }
+    if (maxRow < 0) return;
+    const readH = (maxRow + 1) * T_N;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboA[aCur]);
+    gl.readPixels(0, 0, ATLAS_W, readH, gl.RGBA, gl.FLOAT, tileReadBuf);
+
+    let foodReturnDirty = false;
+    foodDeltaBuf.fill(0);
+    const cRet = KAPPA / ETA;
+    let orgsChanged = false;
+
+    const getPx = (slot, lx, ly) => {
+      const ax = (slot & 7) * 128 + lx;
+      const ay = (slot >> 3) * 128 + ly;
+      return (ay * ATLAS_W + ax) * 4;
+    };
+
+    for (let si = 0; si < activeSlots.length; si++) {
+      const slot = activeSlots[si];
+      const o = orgs[slot];
+      if (!o || !o.alive) continue;
+
+      let mtot = 0;
+      for (let y = 0; y < 128; y++) {
+        const base = ((slot >> 3) * 128 + y) * ATLAS_W * 4 + (slot & 7) * 128 * 4;
+        for (let x = 0; x < 128; x++) mtot += tileReadBuf[base + x * 4] + tileReadBuf[base + x * 4 + 2];
+      }
+      o.lastMass = mtot;
+      if (mtot > o.peakMass) o.peakMass = mtot;
+
+      const returnAndKill = () => {
+        for (let y = 0; y < 128; y++) {
+          const wy = (o.oy + y) & 255;
+          const base = ((slot >> 3) * 128 + y) * ATLAS_W * 4 + (slot & 7) * 128 * 4;
+          for (let x = 0; x < 128; x++) {
+            const m = tileReadBuf[base + x * 4] + tileReadBuf[base + x * 4 + 2];
+            if (m > 1e-6) {
+              const wx = (o.ox + x) & 255;
+              foodDeltaBuf[(wy * W_N + wx) * 4] += cRet * m;
+            }
+          }
+        }
+        foodReturnDirty = true;
+        o.alive = false;
+        orgsChanged = true;
+      };
+
+      // Tiny death
+      if (mtot < 0.10 * M1_REF) { returnAndKill(); continue; }
+
+      // W1f starvation (fixed M1 or size-neutral peak_mass)
+      const starveThresh = cfg.relativeStarve ? Math.max(35.0, 0.55 * o.peakMass) : (0.60 * M1_REF);
+      if (mtot < starveThresh) {
+        o.starveSteps += BOOKKEEP_L;
+        if (o.starveSteps >= 200) { returnAndKill(); totalStarve++; continue; }
+      } else {
+        o.starveSteps = 0;
+      }
+
+      const viableM = cfg.relativeStarve ? Math.max(35.0, 0.35 * Math.max(o.peakMass, 70.0)) : (0.40 * M1_REF);
+
+      // 8-connected components of M > 0.08 on 128x128 torus
+      labels.fill(-1);
+      const compMass = [], compBorder = [], cxc = [], cxs = [], cyc = [], cys = [];
+      let nComp = 0;
+      for (let y = 0; y < 128; y++) {
+        for (let x = 0; x < 128; x++) {
+          const li = y * 128 + x;
+          if (labels[li] >= 0) continue;
+          const bi = getPx(slot, x, y);
+          const m = tileReadBuf[bi] + tileReadBuf[bi + 2];
+          if (m <= 0.08) continue;
+          const cid = nComp++;
+          compMass.push(0); compBorder.push(false);
+          cxc.push(0); cxs.push(0); cyc.push(0); cys.push(0);
+          let qh = 0, qt = 0;
+          labels[li] = cid; queue[qt++] = li;
+          while (qh < qt) {
+            const cur = queue[qh++];
+            const cy = cur >> 7, cx = cur & 127;
+            const cbi = getPx(slot, cx, cy);
+            const cm = tileReadBuf[cbi] + tileReadBuf[cbi + 2];
+            compMass[cid] += cm;
+            cxc[cid] += cm * COS128[cx]; cxs[cid] += cm * SIN128[cx];
+            cyc[cid] += cm * COS128[cy]; cys[cid] += cm * SIN128[cy];
+            if (cx < 8 || cx >= 120 || cy < 8 || cy >= 120) compBorder[cid] = true;
+            for (let d = 0; d < 8; d++) {
+              const nx = (cx + dx8[d]) & 127, ny = (cy + dy8[d]) & 127;
+              const ni = (ny << 7) | nx;
+              if (labels[ni] >= 0) continue;
+              const nbi = getPx(slot, nx, ny);
+              if (tileReadBuf[nbi] + tileReadBuf[nbi + 2] > 0.08) {
+                labels[ni] = cid; queue[qt++] = ni;
+              }
+            }
+          }
+        }
+      }
+      if (nComp === 0) continue;
+
+      let largest = 0;
+      for (let k = 1; k < nComp; k++) if (compMass[k] > compMass[largest]) largest = k;
+
+      // Update clean-window speed on largest own component
+      let ax = Math.atan2(cxs[largest], cxc[largest]); if (ax < 0) ax += 6.28318530718;
+      let ay = Math.atan2(cys[largest], cyc[largest]); if (ay < 0) ay += 6.28318530718;
+      const wx = (o.ox + ax * 128.0 / 6.28318530718) % 256;
+      const wy = (o.oy + ay * 128.0 / 6.28318530718) % 256;
+      if (o.hasPrev) {
+        let ddx = wx - o.prevWx, ddy = wy - o.prevWy;
+        if (ddx > 128) ddx -= 256; if (ddx < -128) ddx += 256;
+        if (ddy > 128) ddy -= 256; if (ddy < -128) ddy += 256;
+        o.vx = ddx / BOOKKEEP_L; o.vy = ddy / BOOKKEEP_L;
+        o.lastSpeed = Math.hypot(o.vx, o.vy);
+        o.cleanSteps += BOOKKEEP_L;
+      }
+      o.prevWx = wx; o.prevWy = wy; o.hasPrev = true;
+
+      const viable = [];
+      let forced = false;
+      if (compMass[largest] >= viableM) viable.push(largest);
+      for (let k = 0; k < nComp; k++) {
+        if (k === largest) continue;
+        if (compMass[k] >= viableM) {
+          viable.push(k);
+          if (compBorder[k]) forced = true;
+        }
+      }
+
+      // Delete border debris (< viable)
+      let deletedDebris = false;
+      for (let k = 0; k < nComp; k++) {
+        if (k !== largest && compMass[k] < viableM && compBorder[k]) {
+          deletedDebris = true;
+          for (let i = 0; i < 16384; i++) {
+            if (labels[i] === k) {
+              const bi = getPx(slot, i & 127, i >> 7);
+              tileReadBuf[bi] = 0; tileReadBuf[bi + 2] = 0;
+            }
+          }
+        }
+      }
+      if (deletedDebris) {
+        for (let y = 0; y < 128; y++) {
+          const base = ((slot >> 3) * 128 + y) * ATLAS_W * 4 + (slot & 7) * 128 * 4;
+          tmpTileRGBA.set(tileReadBuf.subarray(base, base + 128 * 4), y * 128 * 4);
+        }
+        uploadTilePixels(slot, tmpTileRGBA);
+      }
+
+      // Split check
+      if (viable.length >= 2) {
+        o.multiCompSteps += BOOKKEEP_L;
+        if (o.multiCompSteps >= 100 || forced) {
+          let freeCnt = 0;
+          for (let s = 0; s < MAX_ORGS; s++) if (!orgs[s] || !orgs[s].alive) freeCnt++;
+          if (freeCnt >= viable.length - 1) {
+            bestD2.fill(1e30); owner.fill(0);
+            for (let v = 0; v < viable.length; v++) {
+              const cid = viable[v];
+              for (let i = 0; i < 16384; i++) cmask[i] = (labels[i] === cid) ? 1 : 0;
+              periodicEdt2(cmask, curD2);
+              for (let i = 0; i < 16384; i++) {
+                if (curD2[i] < bestD2[i]) { bestD2[i] = curD2[i]; owner[i] = v; }
+              }
+            }
+            const pBuf = new Float32Array(16384 * 4);
+            const dBufs = [];
+            for (let v = 1; v < viable.length; v++) dBufs.push(new Float32Array(16384 * 4));
+            for (let y = 0; y < 128; y++) {
+              const base = ((slot >> 3) * 128 + y) * ATLAS_W * 4 + (slot & 7) * 128 * 4;
+              for (let x = 0; x < 128; x++) {
+                const li = (y << 7) | x, v = owner[li];
+                const a0 = tileReadBuf[base + x * 4], a1 = tileReadBuf[base + x * 4 + 2];
+                const dst = (v === 0) ? pBuf : dBufs[v - 1];
+                dst[li * 4] = a0; dst[li * 4 + 2] = a1;
+              }
+            }
+            uploadTilePixels(slot, pBuf);
+            let pm = 0; for (let i = 0; i < 16384; i++) pm += pBuf[i * 4] + pBuf[i * 4 + 2];
+            o.lastMass = pm; o.peakMass = pm;
+            o.multiCompSteps = 0; o.cleanSteps = 0; o.hasPrev = false;
+
+            for (let v = 1; v < viable.length; v++) {
+              const dg = cloneGenome(o.genome);
+              if (cfg.enableMutation) mutateGenome(dg, cfg.mutSigma, cfg.mutGenes);
+              spawnOrg(dg, o.ox, o.oy, o.id, o.founderId, o.generation + 1, dBufs[v - 1]);
+              totalBirths++;
+            }
+            orgsChanged = true;
+          }
+        }
+      } else {
+        o.multiCompSteps = 0;
+      }
+    }
+
+    if (foodReturnDirty) {
+      gl.bindTexture(gl.TEXTURE_2D, texFoodDelta);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W_N, W_N, gl.RGBA, gl.FLOAT, foodDeltaBuf);
+      const nextF = 1 - fCur;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboFood[nextF]);
+      gl.viewport(0, 0, W_N, W_N);
+      gl.useProgram(progFoodAdd);
+      bindTex(0, texFood[fCur]);
+      bindTex(1, texFoodDelta);
+      gl.uniform1i(gl.getUniformLocation(progFoodAdd, 'uFood'), 0);
+      gl.uniform1i(gl.getUniformLocation(progFoodAdd, 'uDelta'), 1);
+      drawQuad();
+      fCur = nextF;
+    }
+    if (orgsChanged) {
+      syncInstanceAndDataTextures();
+      gpuRecenterAll();
+    }
+    recordTelemetry();
+  }
+
+  // =========================================================================
+  // Telemetry, Sparkline & Inspector
+  // =========================================================================
+  const hStep = document.getElementById('hStep');
+  const hAlive = document.getElementById('hAlive');
+  const hMass = document.getElementById('hMass');
+  const hBirths = document.getElementById('hBirths');
+  const hGen = document.getElementById('hGen');
+  const hFast = document.getElementById('hFast');
+  const hFps = document.getElementById('hFps');
+  const popSummary = document.getElementById('popSummary');
+  const orgInspector = document.getElementById('orgInspector');
+
+  function recordTelemetry() {
+    let alive = 0, totM = 0, nClean = 0, nFast = 0, spdSum = 0;
+    let lTh = 0, lRr = 0, lH10 = 0, lFl = 0, lNt = 0;
+    let thSum = 0, rrSum = 0, h10Sum = 0, flSum = 0;
+    const founders = new Set();
+    for (let i = 0; i < MAX_ORGS; i++) {
+      const o = orgs[i];
+      if (!o || !o.alive) continue;
+      alive++;
+      totM += o.lastMass;
+      founders.add(o.founderId);
+      const g = o.genome;
+      const rr = 0.25 * (g.kernels[0].R_rel + g.kernels[1].R_rel + g.kernels[2].R_rel + g.kernels[3].R_rel);
+      thSum += g.theta_A; rrSum += rr; h10Sum += g.kernels[2].h; flSum += g.flow_scale;
+      lTh  += Math.log(g.theta_A / G0.theta_A);
+      lRr  += Math.log(rr / RR0);
+      lH10 += Math.log(g.kernels[2].h / G0.kernels[2].h);
+      lFl  += Math.log(g.flow_scale / G0.flow_scale);
+      lNt  += Math.log(g.neut[0]);
+      if (o.cleanSteps >= 60) { nClean++; spdSum += o.lastSpeed; if (o.lastSpeed > 0.12) nFast++; }
+    }
+    const inv = alive > 0 ? 1 / alive : 0;
+    hStep.textContent = stepCount;
+    hAlive.textContent = alive;
+    hMass.textContent = Math.round(totM);
+    hBirths.textContent = totalBirths;
+    hGen.textContent = maxGenSeen;
+    hFast.textContent = nClean > 0 ? Math.round(100 * nFast / nClean) + '%' : '—';
+
+    if (alive > 0 && (history.length === 0 || stepCount - history[history.length - 1].step >= 60)) {
+      history.push({ step: stepCount, th: lTh * inv, rr: lRr * inv, h10: lH10 * inv, fl: lFl * inv, nt: lNt * inv });
+      if (history.length > 220) history.shift();
+      drawSparkline();
+    }
+
+    popSummary.innerHTML =
+      `<div class="card-grid">` +
+      `<div class="kv"><span>Lineages</span><b>${founders.size} active</b></div>` +
+      `<div class="kv"><span>Mean Mass</span><b>${(totM * inv).toFixed(1)}</b></div>` +
+      `<div class="kv"><span>Mean θ_A</span><b>${(thSum * inv).toFixed(2)} (${(lTh*inv)>=0?'+':''}${(lTh*inv).toFixed(2)})</b></div>` +
+      `<div class="kv"><span>Mean R_rel</span><b>${(rrSum * inv).toFixed(2)} (${(lRr*inv)>=0?'+':''}${(lRr*inv).toFixed(2)})</b></div>` +
+      `<div class="kv"><span>Mean h10</span><b>${(h10Sum * inv).toFixed(2)} (${(lH10*inv)>=0?'+':''}${(lH10*inv).toFixed(2)})</b></div>` +
+      `<div class="kv"><span>Mean flow</span><b>${(flSum * inv).toFixed(1)} (${(lFl*inv)>=0?'+':''}${(lFl*inv).toFixed(2)})</b></div>` +
+      `<div class="kv"><span>Mean Speed</span><b>${nClean > 0 ? (spdSum / nClean).toFixed(2) : '—'} px/st</b></div>` +
+      `<div class="kv"><span>Neutral Drift</span><b>${(lNt*inv)>=0?'+':''}${(lNt*inv).toFixed(2)}</b></div>` +
+      `</div>`;
+    updateInspector();
+  }
+
+  function drawSparkline() {
+    const w = sparkCanvas.width, h = sparkCanvas.height;
+    sparkCtx.fillStyle = '#070b10';
+    sparkCtx.fillRect(0, 0, w, h);
+    const midY = h * 0.5;
+    sparkCtx.strokeStyle = 'rgba(255,255,255,0.12)';
+    sparkCtx.lineWidth = 1;
+    sparkCtx.beginPath(); sparkCtx.moveTo(0, midY); sparkCtx.lineTo(w, midY); sparkCtx.stroke();
+    if (history.length < 2) return;
+    let maxAbs = 0.12;
+    for (const pt of history) {
+      maxAbs = Math.max(maxAbs, Math.abs(pt.th), Math.abs(pt.rr), Math.abs(pt.h10), Math.abs(pt.fl), Math.abs(pt.nt));
+    }
+    const drawSeries = (key, color, dashed = false) => {
+      sparkCtx.strokeStyle = color;
+      sparkCtx.lineWidth = dashed ? 1.2 : 1.7;
+      sparkCtx.setLineDash(dashed ? [4, 3] : []);
+      sparkCtx.beginPath();
+      for (let i = 0; i < history.length; i++) {
+        const x = (i / (history.length - 1)) * (w - 8) + 4;
+        const y = midY - (history[i][key] / maxAbs) * (h * 0.42);
+        if (i === 0) sparkCtx.moveTo(x, y); else sparkCtx.lineTo(x, y);
+      }
+      sparkCtx.stroke();
+      sparkCtx.setLineDash([]);
+    };
+    drawSeries('nt', '#7d92ad', true);
+    drawSeries('fl', '#4dd0e1');
+    drawSeries('h10', '#b97cff');
+    drawSeries('rr', '#ffab40');
+    drawSeries('th', '#38d9a9');
+    sparkCtx.fillStyle = '#7d92ad';
+    sparkCtx.font = '9px monospace';
+    sparkCtx.fillText(`±${(maxAbs * 100).toFixed(0)}%`, 4, 11);
+  }
+
+  function getSelectedOrg() {
+    if (selectedOrgId < 0) return null;
+    for (let i = 0; i < MAX_ORGS; i++) {
+      if (orgs[i] && orgs[i].alive && orgs[i].id === selectedOrgId) return orgs[i];
+    }
+    return null;
+  }
+
+  function updateInspector() {
+    const o = getSelectedOrg();
+    if (!o) {
+      orgInspector.innerHTML = 'Click any organism on the canvas to inspect its exact 23-gene genome, lineage, speed, and body mass.';
+      return;
+    }
+    const g = o.genome;
+    const rr = 0.25 * (g.kernels[0].R_rel + g.kernels[1].R_rel + g.kernels[2].R_rel + g.kernels[3].R_rel);
+    const mu = 0.25 * (g.kernels[0].mu + g.kernels[1].mu + g.kernels[2].mu + g.kernels[3].mu);
+    orgInspector.innerHTML =
+      `<div style="display:flex;justify-content:space-between;color:#b8ffea;font-weight:700;">` +
+      `<span>Org #${o.id} (Slot ${o.slot})</span><span>Gen ${o.generation} · Founder #${o.founderId}</span></div>` +
+      `<div class="card-grid">` +
+      `<div class="kv"><span>Mass / Peak</span><b>${o.lastMass.toFixed(0)} / ${o.peakMass.toFixed(0)}</b></div>` +
+      `<div class="kv"><span>Speed</span><b>${o.lastSpeed.toFixed(2)} px/st</b></div>` +
+      `<div class="kv"><span>θ_A</span><b>${g.theta_A.toFixed(3)}</b></div>` +
+      `<div class="kv"><span>flow_scale</span><b>${g.flow_scale.toFixed(2)}</b></div>` +
+      `<div class="kv"><span>rep_scale</span><b>${g.rep_scale.toFixed(2)}</b></div>` +
+      `<div class="kv"><span>Mean R_rel</span><b>${rr.toFixed(3)}</b></div>` +
+      `<div class="kv"><span>h01 / h10</span><b>${g.kernels[1].h.toFixed(2)} / ${g.kernels[2].h.toFixed(2)}</b></div>` +
+      `<div class="kv"><span>Mean μ</span><b>${mu.toFixed(3)}</b></div>` +
+      `<div class="kv"><span>Neutral[0]</span><b>${g.neut[0].toFixed(3)}</b></div>` +
+      `<div class="kv"><span>Starve Timer</span><b>${o.starveSteps}/200</b></div>` +
+      `</div>`;
+  }
+
+  // =========================================================================
+  // Rendering & Overlay
+  // =========================================================================
+  function resizeCanvases() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(256, Math.round(rect.width * dpr));
+    const h = Math.max(256, Math.round(rect.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w; canvas.height = h;
+      ovCanvas.width = w; ovCanvas.height = h;
+    }
+  }
+
+  function renderDisplay() {
+    resizeCanvases();
+    scatterWorldMass();
+    if (cfg.lens >= 2) scatterWorldMeta();
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(progRender);
+    bindTex(0, texWorldA);
+    bindTex(1, texWorldMeta);
+    bindTex(2, texFood[fCur]);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uWorldA'), 0);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uWorldMeta'), 1);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uFood'), 2);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uLens'), cfg.lens);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uSmooth'), cfg.smooth ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(progRender, 'uTwoBiome'), cfg.twoBiome ? 1 : 0);
+    gl.uniform2f(gl.getUniformLocation(progRender, 'uCamCenter'), camCenter[0], camCenter[1]);
+    gl.uniform1f(gl.getUniformLocation(progRender, 'uZoom'), camZoom);
+    drawQuad();
+
+    // 2D Overlay for selected organism box & optional tile boxes / velocity vectors
+    ovCtx.clearRect(0, 0, ovCanvas.width, ovCanvas.height);
+    const sel = getSelectedOrg();
+    if (!cfg.showBoxes && !sel) return;
+
+    const worldToScreen = (wx, wy) => {
+      let u = wx / 256.0 - camCenter[0];
+      let v = wy / 256.0 - camCenter[1];
+      u -= Math.round(u); v -= Math.round(v);
+      const sx = (0.5 + u * camZoom) * ovCanvas.width;
+      const sy = (0.5 - v * camZoom) * ovCanvas.height;
+      return [sx, sy];
+    };
+    const pxScale = (camZoom / 256.0) * ovCanvas.width;
+
+    for (let i = 0; i < MAX_ORGS; i++) {
+      const o = orgs[i];
+      if (!o || !o.alive) continue;
+      const isSel = (sel && o.id === sel.id);
+      if (!cfg.showBoxes && !isSel) continue;
+      const [sx, sy] = worldToScreen(o.prevWx, o.prevWy);
+      ovCtx.strokeStyle = isSel ? '#38d9a9' : 'rgba(140,210,255,0.28)';
+      ovCtx.lineWidth = isSel ? 2.2 : 1.0;
+      const r = 16 * pxScale;
+      ovCtx.beginPath(); ovCtx.arc(sx, sy, r, 0, Math.PI * 2); ovCtx.stroke();
+      if (isSel) {
+        // Draw exact 128x128 tile boundary for selected organism!
+        ovCtx.setLineDash([5, 4]);
+        ovCtx.strokeStyle = 'rgba(56,217,169,0.55)';
+        ovCtx.strokeRect(sx - 64 * pxScale, sy - 64 * pxScale, 128 * pxScale, 128 * pxScale);
+        ovCtx.setLineDash([]);
+      }
+      if (cfg.showBoxes && o.lastSpeed > 0.03) {
+        ovCtx.strokeStyle = isSel ? '#ffab40' : 'rgba(255,171,64,0.65)';
+        ovCtx.beginPath();
+        ovCtx.moveTo(sx, sy);
+        ovCtx.lineTo(sx + o.vx * 35 * pxScale, sy - o.vy * 35 * pxScale);
+        ovCtx.stroke();
+      }
+    }
+  }
+
+  // =========================================================================
+  // Presets & World Reset
+  // =========================================================================
+  function clearFoodToOne() {
+    const fInit = new Float32Array(W_N * W_N * 4);
+    for (let i = 0; i < W_N * W_N; i++) { fInit[i * 4] = 1.0; fInit[i * 4 + 3] = 1.0; }
+    for (let k = 0; k < 2; k++) {
+      gl.bindTexture(gl.TEXTURE_2D, texFood[k]);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W_N, W_N, gl.RGBA, gl.FLOAT, fInit);
+    }
+    fCur = 0;
+  }
+
+  function resetWorld(seedVal = null) {
+    rngState = ((seedVal !== null ? seedVal : (Date.now() ^ 18601)) >>> 0) || 18601;
+    stepCount = 0; nextOrgId = 1; totalBirths = 0; totalStarve = 0; maxGenSeen = 0;
+    selectedOrgId = -1; history.length = 0;
+    orgs.fill(null);
+    for (let k = 0; k < 2; k++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fboA[k]);
+      gl.viewport(0, 0, ATLAS_W, ATLAS_H);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    aCur = 0;
+    clearFoodToOne();
+
+    const g0 = medusaGenome();
+    for (let k = 0; k < 8; k++) {
+      const wx = ((k & 1) ? 0.75 : 0.25) * 256 + (rand01() - 0.5) * 20;
+      const wy = (((k >> 1) + 0.5) * 0.25) * 256 + (rand01() - 0.5) * 20;
+      seedMedusaAt(g0, wx, wy, rand01() * 6.2831853, 0);
+    }
+    syncInstanceAndDataTextures();
+    recordTelemetry();
+    drawSparkline();
+  }
+
+  function applyPreset(name) {
+    if (name === 'evo_2biome') {
+      cfg.enableMutation = true; cfg.mutSigma = 0.08; cfg.mutGenes = 3;
+      cfg.relativeStarve = true; cfg.twoBiome = true; cfg.rF_W = 0.0025; cfg.rF_E = 0.0085;
+    } else if (name === 'evo_uniform') {
+      cfg.enableMutation = true; cfg.mutSigma = 0.08; cfg.mutGenes = 3;
+      cfg.relativeStarve = true; cfg.twoBiome = false; cfg.rF_W = 0.0050; cfg.rF_E = 0.0050;
+    } else {
+      cfg.enableMutation = false; cfg.mutSigma = 0.08; cfg.mutGenes = 3;
+      cfg.relativeStarve = false; cfg.twoBiome = false; cfg.rF_W = 0.0050; cfg.rF_E = 0.0050;
+    }
+    document.getElementById('chkMut').checked = cfg.enableMutation;
+    document.getElementById('slMutSig').value = cfg.mutSigma;
+    document.getElementById('vMutSig').textContent = cfg.mutSigma.toFixed(2);
+    document.getElementById('slMutGenes').value = cfg.mutGenes;
+    document.getElementById('vMutGenes').textContent = cfg.mutGenes;
+    document.getElementById('chkRelStarve').checked = cfg.relativeStarve;
+    document.getElementById('chkTwoBiome').checked = cfg.twoBiome;
+    document.getElementById('slRfW').value = cfg.rF_W;
+    document.getElementById('vRfW').textContent = cfg.rF_W.toFixed(4);
+    document.getElementById('slRfE').value = cfg.rF_E;
+    document.getElementById('vRfE').textContent = cfg.rF_E.toFixed(4);
+    resetWorld();
+  }
+
+  // =========================================================================
+  // UI & Pointer Interactions
+  // =========================================================================
+  document.getElementById('presetSelect').addEventListener('change', e => applyPreset(e.target.value));
+  const btnPlay = document.getElementById('btnPlay');
+  btnPlay.addEventListener('click', () => {
+    cfg.paused = !cfg.paused;
+    btnPlay.textContent = cfg.paused ? 'Play' : 'Pause';
+    btnPlay.classList.toggle('primary', !cfg.paused);
+  });
+  document.getElementById('btnStep').addEventListener('click', () => {
+    for (let i = 0; i < 20; i++) stepGPU();
+    renderDisplay();
+  });
+  document.getElementById('btnReset').addEventListener('click', () => resetWorld());
+
+  document.getElementById('slSpf').addEventListener('input', e => {
+    cfg.spf = parseInt(e.target.value, 10);
+    document.getElementById('vSpf').textContent = cfg.spf;
+  });
+  document.getElementById('chkMut').addEventListener('change', e => { cfg.enableMutation = e.target.checked; });
+  document.getElementById('slMutSig').addEventListener('input', e => {
+    cfg.mutSigma = parseFloat(e.target.value);
+    document.getElementById('vMutSig').textContent = cfg.mutSigma.toFixed(2);
+  });
+  document.getElementById('slMutGenes').addEventListener('input', e => {
+    cfg.mutGenes = parseInt(e.target.value, 10);
+    document.getElementById('vMutGenes').textContent = cfg.mutGenes;
+  });
+  document.getElementById('chkRelStarve').addEventListener('change', e => { cfg.relativeStarve = e.target.checked; });
+  document.getElementById('chkTwoBiome').addEventListener('change', e => { cfg.twoBiome = e.target.checked; });
+  document.getElementById('slRfW').addEventListener('input', e => {
+    cfg.rF_W = parseFloat(e.target.value);
+    document.getElementById('vRfW').textContent = cfg.rF_W.toFixed(4);
+  });
+  document.getElementById('slRfE').addEventListener('input', e => {
+    cfg.rF_E = parseFloat(e.target.value);
+    document.getElementById('vRfE').textContent = cfg.rF_E.toFixed(4);
+  });
+  document.getElementById('chkBoxes').addEventListener('change', e => { cfg.showBoxes = e.target.checked; });
+  document.getElementById('chkSmooth').addEventListener('change', e => { cfg.smooth = e.target.checked; });
+
+  document.querySelectorAll('.lens-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.lens-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      cfg.lens = parseInt(btn.dataset.lens, 10);
+    });
+  });
+  document.querySelectorAll('.tool-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      cfg.tool = btn.dataset.tool;
+      canvas.style.cursor = (cfg.tool === 'pan') ? 'grab' : 'crosshair';
+    });
+  });
+
+  document.getElementById('btnCloneSel').addEventListener('click', () => {
+    const o = getSelectedOrg();
+    const g = o ? cloneGenome(o.genome) : medusaGenome();
+    const wx = o ? (o.prevWx + 26) & 255 : 128;
+    const wy = o ? (o.prevWy + 18) & 255 : 128;
+    const slot = seedMedusaAt(g, wx, wy, rand01() * 6.283, o ? o.founderId : 0);
+    if (slot >= 0) { selectedOrgId = orgs[slot].id; syncInstanceAndDataTextures(); recordTelemetry(); }
+  });
+  document.getElementById('btnMutSel').addEventListener('click', () => {
+    const o = getSelectedOrg();
+    const g = o ? cloneGenome(o.genome) : medusaGenome();
+    mutateGenome(g, Math.max(cfg.mutSigma, 0.10), Math.max(cfg.mutGenes, 4));
+    const wx = o ? (o.prevWx - 26) & 255 : 128;
+    const wy = o ? (o.prevWy + 20) & 255 : 128;
+    const slot = seedMedusaAt(g, wx, wy, rand01() * 6.283, 0);
+    if (slot >= 0) { selectedOrgId = orgs[slot].id; syncInstanceAndDataTextures(); recordTelemetry(); }
+  });
+
+  function updateZoomLabel() { document.getElementById('zoomLabel').textContent = camZoom.toFixed(1) + '×'; }
+  document.getElementById('btnZoomIn').addEventListener('click', () => { camZoom = clamp(camZoom * 1.35, 1.0, 8.0); updateZoomLabel(); });
+  document.getElementById('btnZoomOut').addEventListener('click', () => { camZoom = clamp(camZoom / 1.35, 1.0, 8.0); updateZoomLabel(); });
+  document.getElementById('btnZoomReset').addEventListener('click', () => { camZoom = 1.0; camCenter = [0.5, 0.5]; updateZoomLabel(); });
+
+  function clientToWorld(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const u = (clientX - rect.left) / rect.width;
+    const v = 1.0 - (clientY - rect.top) / rect.height;
+    let wu = (camCenter[0] + (u - 0.5) / camZoom) % 1.0; if (wu < 0) wu += 1.0;
+    let wv = (camCenter[1] + (v - 0.5) / camZoom) % 1.0; if (wv < 0) wv += 1.0;
+    return [wu * 256.0, wv * 256.0];
+  }
+
+  function paintFoodAt(wx, wy) {
+    foodDeltaBuf.fill(0);
+    const rad = 14, cx = Math.round(wx), cy = Math.round(wy);
+    for (let dy = -rad; dy <= rad; dy++) {
+      for (let dx = -rad; dx <= rad; dx++) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 > rad * rad) continue;
+        const idx = (((cy + dy) & 255) * 256 + ((cx + dx) & 255)) * 4;
+        foodDeltaBuf[idx] = 0.65 * Math.exp(-d2 / 72.0);
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_2D, texFoodDelta);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, W_N, W_N, gl.RGBA, gl.FLOAT, foodDeltaBuf);
+    const nextF = 1 - fCur;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboFood[nextF]);
+    gl.viewport(0, 0, W_N, W_N);
+    gl.useProgram(progFoodAdd);
+    bindTex(0, texFood[fCur]);
+    bindTex(1, texFoodDelta);
+    gl.uniform1i(gl.getUniformLocation(progFoodAdd, 'uFood'), 0);
+    gl.uniform1i(gl.getUniformLocation(progFoodAdd, 'uDelta'), 1);
+    drawQuad();
+    fCur = nextF;
+  }
+
+  let isDragging = false, lastX = 0, lastY = 0;
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    if (cfg.tool === 'pan' || e.shiftKey || e.button === 1) {
+      isDragging = true; lastX = e.clientX; lastY = e.clientY;
+      canvas.classList.add('dragging');
+      return;
+    }
+    const [wx, wy] = clientToWorld(e.clientX, e.clientY);
+    if (cfg.tool === 'inspect') {
+      let best = null, bestD2 = 34 * 34;
+      for (let i = 0; i < MAX_ORGS; i++) {
+        const o = orgs[i];
+        if (!o || !o.alive) continue;
+        let dx = o.prevWx - wx, dy = o.prevWy - wy;
+        if (dx > 128) dx -= 256; if (dx < -128) dx += 256;
+        if (dy > 128) dy -= 256; if (dy < -128) dy += 256;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) { bestD2 = d2; best = o; }
+      }
+      selectedOrgId = best ? best.id : -1;
+      updateInspector();
+    } else if (cfg.tool === 'spawn') {
+      const slot = seedMedusaAt(medusaGenome(), wx, wy, rand01() * 6.283, 0);
+      if (slot >= 0) { selectedOrgId = orgs[slot].id; syncInstanceAndDataTextures(); recordTelemetry(); }
+    } else if (cfg.tool === 'feed') {
+      isDragging = true;
+      paintFoodAt(wx, wy);
+    }
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (!isDragging) return;
+    if (cfg.tool === 'feed' && !e.shiftKey) {
+      const [wx, wy] = clientToWorld(e.clientX, e.clientY);
+      paintFoodAt(wx, wy);
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const dx = (e.clientX - lastX) / rect.width / camZoom;
+    const dy = (e.clientY - lastY) / rect.height / camZoom;
+    camCenter[0] = (camCenter[0] - dx + 1.0) % 1.0;
+    camCenter[1] = (camCenter[1] + dy + 1.0) % 1.0;
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  canvas.addEventListener('pointerup', () => { isDragging = false; canvas.classList.remove('dragging'); });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    camZoom = clamp(camZoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1.0, 8.0);
+    updateZoomLabel();
+  }, { passive: false });
+
+  // =========================================================================
+  // Animation Loop
+  // =========================================================================
+  applyPreset('evo_2biome');
+
+  let lastTime = performance.now(), stepsWindow = 0;
+  function frame(now) {
+    if (!cfg.paused) {
+      for (let i = 0; i < cfg.spf; i++) stepGPU();
+      stepsWindow += cfg.spf;
+    }
+    renderDisplay();
+    if (now - lastTime >= 500) {
+      hFps.textContent = Math.round(stepsWindow * 1000 / (now - lastTime));
+      stepsWindow = 0;
+      lastTime = now;
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

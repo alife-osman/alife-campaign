@@ -3,7 +3,8 @@
 Continuous-field artificial life built in pure C (`Accelerate`/vDSP FFT) and real-time WebGL2 (`web/index.html`): motile multi-organ creatures, depletable grazing ecologies with multi-generation fission, dual-resource coexistence, exact mass-conserving contact predation, tag-free physical individuality, and in-world natural selection verified against matched neutral controls.
 
 ## Quick Start (Live Browser Viewer & Replay Studio)
-- **Live GPU Explorer (GitHub Pages):** https://alife-osman.github.io/alife-campaign/web/
+- **Live GPU Explorer (Shared-Matter, GitHub Pages):** https://alife-osman.github.io/alife-campaign/web/
+- **Live GPU Per-Organism Lab (`porg` Free-Kernel Evolution):** https://alife-osman.github.io/alife-campaign/web/porg.html
 - **Headless Replay Studio (512×512 Open World Highlight):** https://alife-osman.github.io/alife-campaign/web/replay.html
 - **Exp 12 Full Report (Symmetric Shell Armor, Autotoxic Waste & Open-World Evolution):** [`EXP12_REPORT.md`](EXP12_REPORT.md)
 - **Exp 13 Causal Transplants & Technical Audits (2×2 Membrane & Morph Transplants, Apparent Competition):** [`EXP13_REPORT.md`](EXP13_REPORT.md)
@@ -32,6 +33,7 @@ Open `http://127.0.0.1:8080` in Chrome, Safari, or Firefox.
 - [`src/`](src/) — Core C FFT engine (`sim_core.{h,c}`), evolutionary genome engine (`evo_core.{h,c}`), and per-organism Flow-Lenia engine (`porg_core.{h,c}` with exact heredity & `W1f` starvation return).
 - [`experiments/`](experiments/) — Reproducible headless experiments (`exp1`–`exp18`, `search_glass_orbium.c`).
 - [`web/index.html`](web/index.html) — Self-contained WebGL2 GPU simulator (`256 × 256` & `512 × 512`, pan/zoom, `Bio` & `Lenia Jet` palettes, tag-free `Membrane Bounce`).
+- [`web/porg.html`](web/porg.html) — Live WebGL2 Per-Organism Flow-Lenia (`porg`) Lab: up to 64 live `128 × 128` batched GPU FFT tiles on a `256 × 256` torus, whole-daughter 23-gene kernel mutation, 2-Biome Desert vs. Reef gradient, click-to-inspect genome cards, and live neutral-controlled evolution sparklines.
 - [`web/replay.html`](web/replay.html) — WebGL2 Headless Replay Studio for saved `.alife` recordings (6 live shader lenses, `0.25×`–`16×` speed, trait inspector, synced telemetry).
 - [`results/`](results/) — Validated organism genomes (`.json`), Lotka–Volterra time series (`.csv`), and visual snapshots (`.png`).
 - [`EXP12_REPORT.md`](EXP12_REPORT.md) — Self-contained writeup of the `512 × 512` 11-gene multi-biome open world, symmetric shell arms race (`s_H > s_C`), and autotoxic waste calibration.

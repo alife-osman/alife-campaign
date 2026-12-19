@@ -39,6 +39,7 @@ PorgGenome porg_medusa_genome(void) {
     g.rep_scale  = 9.9429f;
     g.theta_A    = 1.8352f;
     g.n_steric   = 2.0f;
+    g.neut[0] = 1.0f; g.neut[1] = 1.0f; g.neut[2] = 1.0f;
     KernelSpec med[4] = {
         {0, 0, KERNEL_GAUSS_RINGS, 0.7699f, 1, {0.3704f}, {0.1350f}, {1.0f}, 0.4311f, 0.1629f, 0.6122f},
         {0, 1, KERNEL_GAUSS_RINGS, 0.8584f, 1, {0.6224f}, {0.2320f}, {1.0f}, 0.2715f, 0.1159f, 1.2694f},
@@ -90,7 +91,8 @@ PorgParams porg_default_params(int N, unsigned int seed) {
     p.relative_starve = false;
 
     p.enable_mutation = false;
-    p.mut_sigma = 0.05f;
+    p.mut_sigma = 0.06f;
+    p.mut_genes_per_birth = 2;
     p.seed = seed ? seed : 12345u;
     return p;
 }
@@ -325,16 +327,44 @@ void porg_rebuild_org_kernels(PorgWorld *pw, PorgOrg *org) {
     org->kernels_dirty = false;
 }
 
-static void mutate_genome_lognormal(PorgGenome *g, float sig, unsigned int *rng) {
-    if (sig <= 0.0f) return;
-    for (int k = 0; k < PORG_KERNELS; k++) {
-        g->kernels[k].mu    = clampf(g->kernels[k].mu    * expf(sig * porg_randn(rng)), 0.03f, 0.90f);
-        g->kernels[k].sigma = clampf(g->kernels[k].sigma * expf(sig * porg_randn(rng)), 0.03f, 0.50f);
-        g->kernels[k].h     = clampf(g->kernels[k].h     * expf(sig * porg_randn(rng)), 0.10f, 3.00f);
+static void mutate_one_gene(PorgGenome *g, int idx, float sig, unsigned int *rng) {
+    float mult = expf(sig * porg_randn(rng));
+    if (idx < 20) {
+        int k = idx / 5, f = idx % 5;
+        if (f == 0)      g->kernels[k].R_rel      = clampf(g->kernels[k].R_rel      * mult, 0.40f, 1.35f);
+        else if (f == 1) g->kernels[k].ring_r[0]  = clampf(g->kernels[k].ring_r[0]  * mult, 0.12f, 0.85f);
+        else if (f == 2) g->kernels[k].mu         = clampf(g->kernels[k].mu         * mult, 0.03f, 0.90f);
+        else if (f == 3) g->kernels[k].sigma      = clampf(g->kernels[k].sigma      * mult, 0.03f, 0.50f);
+        else             g->kernels[k].h          = clampf(g->kernels[k].h          * mult, 0.15f, 2.80f);
+    } else if (idx == 20) {
+        g->flow_scale = clampf(g->flow_scale * mult, 6.0f, 55.0f);
+    } else if (idx == 21) {
+        g->rep_scale  = clampf(g->rep_scale  * mult, 2.5f, 28.0f);
+    } else if (idx == 22) {
+        g->theta_A    = clampf(g->theta_A    * mult, 0.60f, 3.80f);
     }
-    g->flow_scale = clampf(g->flow_scale * expf(sig * porg_randn(rng)), 4.0f, 60.0f);
-    g->rep_scale  = clampf(g->rep_scale  * expf(sig * porg_randn(rng)), 2.0f, 30.0f);
-    g->theta_A    = clampf(g->theta_A    * expf(sig * porg_randn(rng)), 0.5f, 4.0f);
+}
+
+static void mutate_genome_lognormal(PorgGenome *g, float sig, int n_genes, unsigned int *rng) {
+    if (sig <= 0.0f) return;
+    const int N_PHYS = 23;
+    if (n_genes <= 0 || n_genes >= N_PHYS) {
+        for (int i = 0; i < N_PHYS; i++) mutate_one_gene(g, i, sig, rng);
+        for (int j = 0; j < 3; j++) g->neut[j] = clampf(g->neut[j] * expf(sig * porg_randn(rng)), 0.10f, 10.0f);
+    } else {
+        for (int m = 0; m < n_genes; m++) {
+            int idx = (int)(porg_rand01(rng) * (float)N_PHYS);
+            if (idx >= N_PHYS) idx = N_PHYS - 1;
+            mutate_one_gene(g, idx, sig, rng);
+        }
+        // Matched per-gene mutation probability on each neutral control gene!
+        float p_gene = (float)n_genes / (float)N_PHYS;
+        for (int j = 0; j < 3; j++) {
+            if (porg_rand01(rng) < p_gene) {
+                g->neut[j] = clampf(g->neut[j] * expf(sig * porg_randn(rng)), 0.10f, 10.0f);
+            }
+        }
+    }
 }
 
 int porg_spawn_empty(PorgWorld *pw, const PorgGenome *g, int ox, int oy, int parent_id, int generation) {
@@ -356,6 +386,7 @@ int porg_spawn_empty(PorgWorld *pw, const PorgGenome *g, int ox, int oy, int par
     org->alive = true;
     org->id = pw->next_id++;
     org->parent_id = parent_id;
+    org->founder_id = (parent_id == 0) ? org->id : 0;
     org->generation = generation;
     org->birth_step = pw->step_count;
     org->ox = ox & maskN;
@@ -720,6 +751,20 @@ void porg_step(PorgWorld *pw) {
         for (int i = 0; i < wtot; i++) pw->F_eff[i] = clampf(pw->F_eff[i], 0.0f, 1.0f);
 
         float dt = pw->p.dt, r_F = pw->p.r_F, D_F = pw->p.D_F, kappa = pw->p.kappa;
+        bool two_biome = (pw->p.r_F_west > 0.0f && pw->p.r_F_east > 0.0f);
+        float rF_col[1024];
+        if (two_biome && N <= 1024) {
+            int halfN = N / 2;
+            for (int x = 0; x < N; x++) {
+                // Smooth 16-px cosine transition across x=0 and x=N/2
+                int d0 = (x < halfN) ? x : (N - x);
+                int d1 = abs(x - halfN);
+                float t_east = (x >= halfN) ? 1.0f : 0.0f;
+                if (d0 < 8)      t_east = 0.5f * (1.0f - cosf(3.14159265f * ((float)(x < halfN ? 8 - x : 8 + (N - x)) / 16.0f)));
+                else if (d1 < 8) t_east = 0.5f * (1.0f - cosf(3.14159265f * ((float)(x - (halfN - 8)) / 16.0f)));
+                rF_col[x] = pw->p.r_F_west * (1.0f - t_east) + pw->p.r_F_east * t_east;
+            }
+        }
         const float *F = pw->F, *Mw = pw->Mw;
         float *Fn = pw->F_next;
         for (int y = 0; y < N; y++) {
@@ -728,8 +773,9 @@ void porg_step(PorgWorld *pw) {
                 int xm = (x - 1) & maskN, xp = (x + 1) & maskN;
                 int idx = y * N + x;
                 float fv = F[idx];
+                float rf_loc = two_biome ? rF_col[x] : r_F;
                 float lap = F[ym * N + x] + F[yp * N + x] + F[y * N + xm] + F[y * N + xp] - 4.0f * fv;
-                float df = r_F * (1.0f - fv) + D_F * lap - kappa * Mw[idx] * fv;
+                float df = rf_loc * (1.0f - fv) + D_F * lap - kappa * Mw[idx] * fv;
                 Fn[idx] = clampf(fv + dt * df, 0.0f, 1.0f);
             }
         }
@@ -886,10 +932,13 @@ void porg_bookkeep(PorgWorld *pw) {
             continue;
         }
 
-        // 2. W1f Starvation death (< 0.6 M1 for >= 200 steps; or optional relative to peak_mass)
+        // 2. W1f Starvation death (< 0.6 M1 for >= 200 steps; or size-neutral relative to peak_mass)
         double starve_thresh = pw->p.relative_starve
-            ? (double)(pw->p.starve_frac * fmaxf(org->peak_mass, 0.5f * M1))
+            ? (double)fmaxf(35.0f, pw->p.starve_frac * org->peak_mass)
             : (double)(pw->p.starve_frac * M1);
+        float org_viable_m = pw->p.relative_starve
+            ? fmaxf(35.0f, pw->p.viable_frac * fmaxf(org->peak_mass, 70.0f))
+            : viable_m;
         if (mtot < starve_thresh) {
             org->starve_steps += L;
             if (org->starve_steps >= pw->p.starve_hold_steps) {
@@ -982,20 +1031,20 @@ void porg_bookkeep(PorgWorld *pw) {
         int viable_ids[64], n_viable = 0;
         bool forced_split = false;
         // Put largest viable first for deterministic tie-breaking!
-        if (comp_mass[largest] >= (double)viable_m) viable_ids[n_viable++] = largest;
+        if (comp_mass[largest] >= (double)org_viable_m) viable_ids[n_viable++] = largest;
         for (int k = 0; k < n_comp; k++) {
             if (k == largest) continue;
-            if (comp_mass[k] >= (double)viable_m) {
+            if (comp_mass[k] >= (double)org_viable_m) {
                 if (n_viable < 64) viable_ids[n_viable++] = k;
                 if (comp_border[k]) forced_split = true;
             }
         }
 
-        // 4. Delete non-largest debris (< 0.4 M1) touching the 8-px border band
+        // 4. Delete non-largest debris (< viable) touching the 8-px border band
         bool deleted_debris = false;
         for (int k = 0; k < n_comp; k++) {
             if (k == largest) continue;
-            if (comp_mass[k] < (double)viable_m && comp_border[k]) {
+            if (comp_mass[k] < (double)org_viable_m && comp_border[k]) {
                 for (int i = 0; i < ttot; i++) {
                     if (labels[i] == k) {
                         pw->removed_dust_debris += (double)org->A[0][i] + (double)org->A[1][i];
@@ -1032,14 +1081,16 @@ void porg_bookkeep(PorgWorld *pw) {
 
                     int parent_ox = org->ox, parent_oy = org->oy;
                     int parent_id = org->id, parent_gen = org->generation;
+                    int parent_founder = org->founder_id;
                     PorgGenome parent_genome = org->genome;
 
                     // Spawn new organisms for v = 1..n_viable-1 (v = 0 is largest -> stays in parent slot!)
                     int dslots[64];
                     for (int v = 1; v < n_viable; v++) {
                         PorgGenome dg = parent_genome;
-                        if (pw->p.enable_mutation) mutate_genome_lognormal(&dg, pw->p.mut_sigma, &pw->rng);
+                        if (pw->p.enable_mutation) mutate_genome_lognormal(&dg, pw->p.mut_sigma, pw->p.mut_genes_per_birth, &pw->rng);
                         dslots[v] = porg_spawn_empty(pw, &dg, parent_ox, parent_oy, parent_id, parent_gen + 1);
+                        if (dslots[v] >= 0) pw->orgs[dslots[v]].founder_id = parent_founder;
                         pw->total_births++;
                     }
                     // Partition pixels bit-exactly

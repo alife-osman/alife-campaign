@@ -18,12 +18,14 @@ typedef struct {
     float rep_scale;    // lambda_p
     float theta_A;
     float n_steric;
+    float neut[3];      // Matched neutral control genes (log-normal drift baseline)
 } PorgGenome;
 
 typedef struct {
     bool alive;
     int id;
     int parent_id;
+    int founder_id;     // Exact clonal lineage ID (0..n_founders-1)
     int generation;
     int birth_step;
     int ox, oy;                  // World origin of tile pixel (0,0), in [0, N)
@@ -63,7 +65,9 @@ typedef struct {
     bool enable_food;
     float eta;                   // 0.076 (meta_gain)
     float mu_decay;              // 0.026 (meta_decay)
-    float r_F;                   // 0.005 (food_regen)
+    float r_F;                   // 0.005 (food_regen, uniform default)
+    float r_F_west;              // Optional 2-biome food regen (left half, if > 0)
+    float r_F_east;              // Optional 2-biome food regen (right half, if > 0)
     float kappa;                 // 0.14  (food_uptake)
     float D_F;                   // 0.015 (food_diff)
     float allee_M0;              // 0.22
@@ -86,7 +90,8 @@ typedef struct {
 
     // Optional whole-daughter mutation at split (off in Gates 1-4)
     bool enable_mutation;
-    float mut_sigma;             // Log-normal sigma on m, s, h, flow genes
+    float mut_sigma;             // Log-normal sigma on kernel & flow genes
+    int mut_genes_per_birth;     // Number of physical genes mutated per birth (0 = all, default 2)
     unsigned int seed;
 } PorgParams;
 
